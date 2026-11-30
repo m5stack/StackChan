@@ -64,6 +64,9 @@ question receives an audible reply. A new session ID without a subsequent reply
 only establishes a connection. Repeat this procedure on a second physical unit
 when available. Share the numeric lines with build options and listening notes.
 
+The [single-board device observations](tests/ai-audio-device-observations.md)
+include per-reply counters, interruption and reconnect results for this trial.
+
 ### Host-side tests
 
 The motion coordinate helpers can be tested without ESP-IDF hardware:
