@@ -35,6 +35,35 @@ syllables during a reply, wake-up, interruption and reconnect behavior.
 Public builds have limited StackChan World integration as described in
 [issue #134](https://github.com/m5stack/StackChan/issues/134).
 
+#### Measuring one reply
+
+Enable `CONFIG_STACKCHAN_AI_AUDIO_METRICS=y` on **both** comparison builds.
+It defaults off independently of the playback trial. Keep the voice, model,
+volume, network and prompt fixed across trial off/on. Run the comparison
+separately in English and Korean. Note the actual reply language and audible
+mid-word cuts. For a bilingual voice, repeat with that one voice in both
+languages. If the service requires different voices, record both voice names.
+
+The serial console emits one `ReplyAudio` line for each TTS start, once a
+stop, close, error or abort has been observed and the software playback queues and
+in-flight work drain. An overlapping start ends the previous row as
+`superseded`; exclude it from completed-reply comparisons.
+
+| Field | What it measures |
+|---|---|
+| `rx`, `state_drop` | Reply packets observed after TTS start and before the first end signal. The second count is the subset ignored while the application was outside the speaking state. |
+| `seq_missing` | MQTT/UDP forward sequence holes attached to accepted packets. Ignore the gap before the first packet of a reply. `-1` means unavailable (WebSocket or fewer than two observed MQTT packets). |
+| `queue_full_drop`, `queue_full_wait` | Full decode queue at admission, with one packet dropped or one producer wait. Stop/reset cancellations and already queued audio cleared on interruption are excluded from the drop count. |
+| `writes`, `starvation`, `max_empty_ms` | Completed codec-write calls for tagged reply PCM. Between consecutive writes of the same reply, count empty output-queue waits at least as long as the preceding PCM frame and record the longest empty wait. Initial buffering, idle time after the last frame, and local prompts are excluded. Hardware DMA underruns and audible gaps require separate measurement. |
+| `end`, `abort_to_drain_ms` | End reason and milliseconds from the local abort request to observed software drain, or `-1` when unavailable. Buffered sound can continue at the speaker. |
+
+For interruption, trigger the same supported button or wake-word action during
+a long reply on each build and record the resulting state and drain time. For
+reconnect, close the audio session, open a fresh one, and confirm another
+question receives an audible reply. A new session ID without a subsequent reply
+only establishes a connection. Repeat this procedure on a second physical unit
+when available. Share the numeric lines with build options and listening notes.
+
 ### Host-side tests
 
 The motion coordinate helpers can be tested without ESP-IDF hardware:

@@ -1,5 +1,5 @@
 diff --git a/main/application.cc b/main/application.cc
-index 31de205..93f6279 100644
+index 31de205..cec5df8 100644
 --- a/main/application.cc
 +++ b/main/application.cc
 @@ -1,4 +1,5 @@
@@ -53,19 +53,59 @@ index 31de205..93f6279 100644
          protocol_ = std::make_unique<MqttProtocol>();
      } else if (ota_->HasWebsocketConfig()) {
          protocol_ = std::make_unique<WebsocketProtocol>();
-@@ -551,9 +561,9 @@ void Application::InitializeProtocol() {
+@@ -547,13 +557,20 @@ void Application::InitializeProtocol() {
+     protocol_->OnConnected([this]() { DismissAlert(); });
+ 
+     protocol_->OnNetworkError([this](const std::string& message) {
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++        audio_service_.EndReplyMetrics("error");
++#endif
+         last_error_message_ = message;
          xEventGroupSetBits(event_group_, MAIN_EVENT_ERROR);
      });
  
 -    protocol_->OnIncomingAudio([this](std::unique_ptr<AudioStreamPacket> packet) {
-+    protocol_->OnIncomingAudio([this, prefer_websocket](std::unique_ptr<AudioStreamPacket> packet) {
-         if (GetDeviceState() == kDeviceStateSpeaking) {
+-        if (GetDeviceState() == kDeviceStateSpeaking) {
 -            audio_service_.PushPacketToDecodeQueue(std::move(packet));
++    protocol_->OnIncomingAudio([this, prefer_websocket](std::unique_ptr<AudioStreamPacket> packet) {
++        const bool speaking = GetDeviceState() == kDeviceStateSpeaking;
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++        audio_service_.ObserveReplyPacket(*packet, speaking);
++#endif
++        if (speaking) {
 +            audio_service_.PushPacketToDecodeQueue(std::move(packet), prefer_websocket);
          }
      });
  
-@@ -725,30 +735,6 @@ void Application::InitializeProtocol() {
+@@ -568,6 +585,9 @@ void Application::InitializeProtocol() {
+     });
+ 
+     protocol_->OnAudioChannelClosed([this, &board]() {
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++        audio_service_.EndReplyMetrics("close");
++#endif
+         board.SetPowerSaveLevel(PowerSaveLevel::LOW_POWER);
+         Schedule([this]() {
+             auto display = Board::GetInstance().GetDisplay();
+@@ -622,11 +642,17 @@ void Application::InitializeProtocol() {
+                 return;
+             }
+             if (strcmp(state->valuestring, "start") == 0) {
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++                audio_service_.BeginReplyMetrics();
++#endif
+                 Schedule([this]() {
+                     aborted_ = false;
+                     SetDeviceState(kDeviceStateSpeaking);
+                 });
+             } else if (strcmp(state->valuestring, "stop") == 0) {
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++                audio_service_.EndReplyMetrics("stop");
++#endif
+                 Schedule([this]() {
+                     if (GetDeviceState() == kDeviceStateSpeaking) {
+                         if (listening_mode_ == kListeningModeManualStop) {
+@@ -725,30 +751,6 @@ void Application::InitializeProtocol() {
      protocol_->Start();
  }
  
@@ -96,7 +136,7 @@ index 31de205..93f6279 100644
  void Application::Alert(const char* status, const char* message, const char* emotion,
                          const std::string_view& sound) {
      ESP_LOGW(TAG, "Alert [%s] %s: %s", emotion, status, message);
-@@ -833,6 +819,7 @@ void Application::ContinueOpenAudioChannel(ListeningMode mode) {
+@@ -833,6 +835,7 @@ void Application::ContinueOpenAudioChannel(ListeningMode mode) {
          if (!protocol_->OpenAudioChannel()) {
              // Return to idle so the device is not stuck in the connecting
              // state (not every failure path reports a network error)
@@ -104,7 +144,7 @@ index 31de205..93f6279 100644
              SetDeviceState(kDeviceStateIdle);
              return;
          }
-@@ -970,6 +957,7 @@ void Application::ContinueWakeWordInvoke(const std::string& wake_word) {
+@@ -970,6 +973,7 @@ void Application::ContinueWakeWordInvoke(const std::string& wake_word) {
              // Return to idle so the device is not stuck in the connecting
              // state (not every failure path reports a network error), and
              // wake word detection is re-enabled by the idle state handler.
@@ -112,6 +152,16 @@ index 31de205..93f6279 100644
              SetDeviceState(kDeviceStateIdle);
              return;
          }
+@@ -1173,6 +1177,9 @@ void Application::Schedule(std::function<void()>&& callback) {
+ }
+ 
+ void Application::AbortSpeaking(AbortReason reason) {
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++    audio_service_.EndReplyMetrics("abort");
++#endif
+     ESP_LOGI(TAG, "Abort speaking");
+     aborted_ = true;
+     if (protocol_) {
 diff --git a/main/application.h b/main/application.h
 index f2b9a00..68f01d1 100644
 --- a/main/application.h
@@ -124,6 +174,223 @@ index f2b9a00..68f01d1 100644
      void SetListeningMode(ListeningMode mode);
      ListeningMode GetDefaultListeningMode() const;
      
+diff --git a/main/audio/audio_service.cc b/main/audio/audio_service.cc
+index 7f7582b..668d319 100644
+--- a/main/audio/audio_service.cc
++++ b/main/audio/audio_service.cc
+@@ -1,5 +1,8 @@
+ #include "audio_service.h"
+ #include <esp_log.h>
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++#include <cinttypes>
++#endif
+ #include <cstring>
+ 
+ #define RATE_CVT_CFG(_src_rate, _dest_rate, _channel)                                        \
+@@ -181,6 +184,11 @@ void AudioService::Stop() {
+         std::lock_guard<std::mutex> lock(audio_queue_mutex_);
+         ++playback_generation_;
+         audio_encode_queue_.clear();
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++        if (reply_.id && !reply_.end) {
++            reply_.end = "shutdown";
++        }
++#endif
+         audio_decode_queue_.clear();
+         audio_playback_queue_.clear();
+         audio_testing_queue_.clear();
+@@ -324,8 +332,16 @@ void AudioService::AudioInputTask() {
+ }
+ 
+ void AudioService::AudioOutputTask() {
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++    uint32_t previous_reply = 0;
++    int64_t previous_pcm_us = 0;
++#endif
+     while (true) {
+         std::unique_lock<std::mutex> lock(audio_queue_mutex_);
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++        const int64_t wait_start =
++            previous_reply && audio_playback_queue_.empty() ? esp_timer_get_time() : 0;
++#endif
+         audio_queue_cv_.wait(
+             lock, [this]() { return !audio_playback_queue_.empty() || service_stopped_.load(); });
+         if (service_stopped_.load()) {
+@@ -334,6 +350,16 @@ void AudioService::AudioOutputTask() {
+ 
+         auto task = std::move(audio_playback_queue_.front());
+         audio_playback_queue_.pop_front();
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++        if (task.reply_id && task.reply_id == reply_.id && previous_reply == task.reply_id &&
++            wait_start && previous_pcm_us > 0) {
++            reply_.observeEmptyWait(esp_timer_get_time() - wait_start, previous_pcm_us);
++        }
++        previous_reply = task.reply_id;
++        previous_pcm_us = previous_reply ? static_cast<int64_t>(task.pcm.size()) * 1000000 /
++                                               codec_->output_sample_rate()
++                                         : 0;
++#endif
+         output_in_flight_ = true;
+         audio_queue_cv_.notify_all();
+         lock.unlock();
+@@ -366,6 +392,11 @@ void AudioService::AudioOutputTask() {
+         }
+ #endif
+         output_in_flight_ = false;
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++        if (task.reply_id && task.reply_id == reply_.id) {
++            ++reply_.writes;
++        }
++#endif
+         notify_drained = MarkPlaybackDrainedLocked();
+         audio_queue_cv_.notify_all();
+         lock.unlock();
+@@ -405,6 +436,9 @@ void AudioService::OpusCodecTask() {
+             task.timestamp = packet->timestamp;
+             task.playback_id = packet->playback_id;
+             task.media_position_ms = packet->media_position_ms;
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++            task.reply_id = packet->reply_id;
++#endif
+ 
+             SetDecodeSampleRate(packet->sample_rate, packet->frame_duration);
+             bool decoded = false;
+@@ -610,6 +644,15 @@ bool AudioService::PushPacketToDecodeQueue(std::unique_ptr<AudioStreamPacket> pa
+     std::unique_lock<std::mutex> lock(audio_queue_mutex_);
+     const uint32_t generation = playback_generation_;
+     if (audio_decode_queue_.size() >= MAX_DECODE_PACKETS_IN_QUEUE) {
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++        if (packet->reply_id && packet->reply_id == reply_.id) {
++            if (wait) {
++                ++reply_.full_waits;
++            } else if (!service_stopped_.load()) {
++                ++reply_.full_drops;
++            }
++        }
++#endif
+         if (wait) {
+             audio_queue_cv_.wait(lock, [this, generation]() {
+                 return service_stopped_.load() || generation != playback_generation_ ||
+@@ -817,12 +860,70 @@ void AudioService::ResetDecoder() {
+     }
+ }
+ 
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++void AudioService::BeginReplyMetrics() {
++    std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++    if (reply_.id) {
++        reply_.end = "superseded";
++        LogReplyMetricsLocked();
++    }
++    if (++next_reply_id_ == 0) {
++        ++next_reply_id_;  // Zero marks local prompts and idle time.
++    }
++    reply_.id = next_reply_id_;
++}
++
++void AudioService::ObserveReplyPacket(AudioStreamPacket& packet, bool speaking) {
++    std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++    if (!reply_.id || reply_.end) {
++        return;
++    }
++    packet.reply_id = reply_.id;
++    reply_.observePacket(packet.missing_before, speaking);
++}
++
++void AudioService::EndReplyMetrics(const char* reason) {
++    std::lock_guard<std::mutex> lock(audio_queue_mutex_);
++    if (!reply_.id) {
++        return;
++    }
++    if (!reply_.end) {
++        reply_.end = reason;
++    }
++    if (!reply_.abort_us && strcmp(reason, "abort") == 0) {
++        reply_.abort_us = esp_timer_get_time();
++    }
++    if (IsPlaybackDrainedLocked()) {
++        LogReplyMetricsLocked();
++    }
++}
++
++void AudioService::LogReplyMetricsLocked() {
++    const int64_t abort_ms = reply_.abort_us && IsPlaybackDrainedLocked()
++                                 ? (esp_timer_get_time() - reply_.abort_us) / 1000
++                                 : -1;
++    ESP_LOGI("ReplyAudio",
++             "id=%" PRIu32 " end=%s rx=%" PRIu32 " seq_missing=%" PRId64 " state_drop=%" PRIu32
++             " queue_full_drop=%" PRIu32 " queue_full_wait=%" PRIu32 " writes=%" PRIu32
++             " starvation=%" PRIu32 " max_empty_ms=%" PRId64 " abort_to_drain_ms=%" PRId64,
++             reply_.id, reply_.end, reply_.received, reply_.skipped, reply_.gated,
++             reply_.full_drops, reply_.full_waits, reply_.writes, reply_.starvations,
++             reply_.longest_wait_us / 1000, abort_ms);
++    reply_ = {};
++}
++#endif
++
+ bool AudioService::IsPlaybackDrainedLocked() const {
+     return audio_decode_queue_.empty() && audio_playback_queue_.empty() && !decode_in_flight_ &&
+            !output_in_flight_;
+ }
+ 
+ bool AudioService::MarkPlaybackDrainedLocked() {
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++    if (reply_.end && IsPlaybackDrainedLocked()) {
++        LogReplyMetricsLocked();
++    }
++#endif
+     if (!IsPlaybackDrainedLocked() || playback_drained_notified_) {
+         return false;
+     }
+diff --git a/main/audio/audio_service.h b/main/audio/audio_service.h
+index f8b510f..65aa31d 100644
+--- a/main/audio/audio_service.h
++++ b/main/audio/audio_service.h
+@@ -24,6 +24,9 @@
+ #include "fixed_queue.h"
+ #include "ogg_demuxer.h"
+ #include "protocol.h"
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++#include "stackchan/reply_audio_metrics.h"
++#endif
+ 
+ /*
+  * There are two types of audio data flow:
+@@ -101,6 +104,9 @@ struct AudioTask {
+     uint32_t timestamp = 0;
+     uint32_t playback_id = 0;
+     uint32_t media_position_ms = 0;
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++    uint32_t reply_id = 0;
++#endif
+ };
+ 
+ struct DebugStatistics {
+@@ -146,6 +152,11 @@ public:
+     void PlaySound(const std::string_view& sound);
+     bool ReadAudioData(std::vector<int16_t>& data, int sample_rate, int samples);
+     void ResetDecoder();
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++    void BeginReplyMetrics();
++    void ObserveReplyPacket(AudioStreamPacket& packet, bool speaking);
++    void EndReplyMetrics(const char* reason);
++#endif
+     void SetModelsList(srmodel_list_t* models_list);
+ 
+ private:
+@@ -220,6 +231,12 @@ private:
+     void CheckAndUpdateAudioPowerState();
+     bool IsPlaybackDrainedLocked() const;
+     bool MarkPlaybackDrainedLocked();
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++    // All measurements and the reply boundary are protected by audio_queue_mutex_.
++    stackchan::ReplyAudioMetrics reply_;
++    uint32_t next_reply_id_ = 0;
++    void LogReplyMetricsLocked();
++#endif
+ };
+ 
+ #endif
 diff --git a/main/boards/common/esp_video.cc b/main/boards/common/esp_video.cc
 index 2f31a49..4cf6f63 100644
 --- a/main/boards/common/esp_video.cc
@@ -576,6 +843,46 @@ index 4b034b4..1028e73 100644
      virtual ~CoreS3AudioCodec();
  
      virtual void SetOutputVolume(int volume) override;
+diff --git a/main/protocols/mqtt_protocol.cc b/main/protocols/mqtt_protocol.cc
+index 75c4209..65d8caf 100644
+--- a/main/protocols/mqtt_protocol.cc
++++ b/main/protocols/mqtt_protocol.cc
+@@ -360,6 +360,9 @@ bool MqttProtocol::OpenAudioChannel() {
+             if (sequence <= remote_sequence_) {
+                 return;
+             }
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++            packet->missing_before = sequence - remote_sequence_ - 1;
++#endif
+             remote_sequence_ = sequence;
+         }
+         last_incoming_time_ = std::chrono::steady_clock::now();
+diff --git a/main/protocols/protocol.h b/main/protocols/protocol.h
+index cfa0dd2..c0f4455 100644
+--- a/main/protocols/protocol.h
++++ b/main/protocols/protocol.h
+@@ -1,6 +1,10 @@
+ #ifndef PROTOCOL_H
+ #define PROTOCOL_H
+ 
++#ifdef ESP_PLATFORM
++#include "sdkconfig.h"
++#endif
++
+ #include <cJSON.h>
+ #include <chrono>
+ #include <functional>
+@@ -13,6 +17,10 @@ struct AudioStreamPacket {
+     uint32_t timestamp = 0;
+     uint32_t playback_id = 0;
+     uint32_t media_position_ms = 0;
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++    uint32_t missing_before = UINT32_MAX;  // WebSocket has no sequence field.
++    uint32_t reply_id = 0;                 // Assigned only to incoming TTS audio.
++#endif
+     std::vector<uint8_t> payload;
+ };
+ 
 diff --git a/main/ota.cc b/main/ota.cc
 index 124d333..5d0c002 100644
 --- a/main/ota.cc

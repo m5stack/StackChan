@@ -23,6 +23,14 @@ config STACKCHAN_AI_AUDIO_TRIAL
         Increase each CoreS3 I2S ring from six to eight DMA descriptors.
         The larger rings use additional internal memory.
 
+config STACKCHAN_AI_AUDIO_METRICS
+    bool "Log per-reply AI audio diagnostics on StackChan"
+    depends on BOARD_TYPE_M5STACK_STACK_CHAN
+    default n
+    help
+        Collect receive, decode queue and output timing counters in either
+        playback configuration. Emit one summary per TTS reply over serial.
+
 config OTA_URL
     string "Default OTA URL"
     default "https://api.tenclass.net/xiaozhi/ota/"
