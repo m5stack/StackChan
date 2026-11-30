@@ -69,7 +69,7 @@ read. The microphone fix therefore leaves a separate memory problem to address.
 ### Internal RAM during reply playback
 
 The reporter opened AI.AGENT from the launcher on the same CoreS3 for both
-runs. Both builds included the microphone fix, per-reply metrics, 80 ms I²S
+runs. Both builds used the original task placement, the microphone fix, per-reply metrics, 80 ms I²S
 buffers, the original 20-row RGB565 display buffer and dynamic Wi-Fi TX
 buffers. The generated configurations differed in one value:
 `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL`. The PC replayed the same prompts. The
@@ -99,3 +99,50 @@ and codec writes, 533 frame-length empty-output waits (longest 213 ms), and
 596 empty waits (longest 317 ms), and 974 full-queue waits. Neither reply
 logged an AES allocation failure, a full-queue drop or a task-watchdog
 warning. The memory setting improved headroom but audible cutting persisted.
+
+### Separating microphone feed, AFE fetch and Opus work
+
+The microphone input task runs on CPU 0 and feeds the audio front end (AFE).
+The AFE fetch task runs wake-word detection. The Opus task decodes replies and
+encodes microphone frames. We compared their placement on the same dual-core
+unit at the 128-byte setting, with automatic startup and unchanged priorities.
+Each column of counts lists one value per story. Every story reached TTS stop.
+
+| Opus / AFE fetch | Packets received and passed to a codec-write call | Frame-length output waits | Waits starting with compressed audio already queued | Task-watchdog warnings |
+|---|---:|---:|---:|---:|
+| Unpinned / unpinned | 1,428 | 6 | 0 | 0 |
+| CPU 0 / unpinned | 1,376 | 170 | 170 | 0 |
+| CPU 1 / unpinned | 1,183 / 1,053 | 7 / 1 | 0 / 0 | 12 total (CPU 0 idle) |
+| CPU 1 / CPU 1 | 1,254 / 1,110 | 0 / 1 | 0 / 0 | 0 |
+
+The last row leaves the microphone input on CPU 0. The reporter heard natural
+speech during the long-story test. The single frame-length wait in its second
+story lasted 209 ms. With Opus pinned to CPU 0, **all 170 waits began with
+compressed audio from the same reply already in the decode queue**. That
+identifies a local delay between receipt and playback in that run. The reporter
+also described speech as natural during the CPU 0 comparison, so these counts
+are not a count of audible gaps. In the unpinned instrumented control, all
+1,428 decodes happened to finish on CPU 1. Core placement was not recorded in
+the earlier 533/596-wait run.
+
+We also built the CPU 1 / CPU 1 candidate with the normal launcher. The device
+recognized the wake word and opened three WebSocket sessions. In each session
+the PC played the same English question after listening began. No question
+transcript appeared. The device entered speaking about 61–66 seconds after
+entering listening and played 93, 86 and 95 packets, respectively. The reporter
+also spoke a question directly and received no answer to it. Counting the
+three TTS stops as successful answers would give a misleading result.
+
+Immediately afterwards we repeated one question through the same launcher
+using the original-placement 128-byte image that had previously recognized
+the prompt, accepted an interruption and completed a story after reconnect.
+It opened a WebSocket session and entered listening. In the next 65 seconds
+after the prompt there was no transcript, speaking transition or logged
+transport error. The same symptom across both placements prevents attributing
+the failure to CPU affinity. This capture does not count outgoing microphone
+frames or server-side recognition events.
+
+The PR keeps the original task placement. The extra counters for the decode
+core and queue contents at wait entry were confined to the comparison builds.
+The listening test needs to pass through the launcher before this placement
+can be proposed for regular use.
