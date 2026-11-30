@@ -38,3 +38,18 @@ After goodbye, the off build closed its audio channel at 114.00 s, opened a new 
 In the on run the wake attempt during reply 3 produced no device abort. The story ended with a normal TTS stop. The goodbye closed the connection at 149.38 s, a new WebSocket session opened at 164.11 s, and the next recognized train request produced 381 completed writes and a normal stop. All five on rows had zero speaking-state drops.
 
 The on run logged five task-watchdog warnings during the first three stories and still finished all five turns. The off run logged no such warning in its capture window. The filtered console did not identify the overdue task. The launcher and direct-start runs also had different outcomes with the same trial-on audio code. These observations justify keeping the trial opt-in. Comparing a second board with the same voice, synchronizing speaker audio with the counters and identifying the watchdog task would help establish which effects recur. Empty waits are software measurements and cannot establish audible gaps or hardware I²S underruns.
+
+### CoreS3 microphone read errors
+
+The input loop treats a positive sample count as a successful microphone read.
+The CoreS3 adapter used to return the requested count even when the codec was
+disabled or its driver returned an error. That allowed an unread frame to enter
+the speech processor and bypass the existing retry delay.
+
+A host check compiled the adapter's `Read` and its caller `InputData` with a
+substitute for the driver. It checked disabled input, an empty request, a
+negative sample count, a driver error, and a successful 160-sample read
+immediately after the error. The original failed the first four checks. The
+corrected adapter passed all five. The earlier watchdog traces did not record
+the microphone driver's return value, so they cannot establish that a failed
+read triggered those warnings.
