@@ -35,6 +35,29 @@ syllables during a reply, wake-up, interruption and reconnect behavior.
 Public builds have limited StackChan World integration as described in
 [issue #134](https://github.com/m5stack/StackChan/issues/134).
 
+#### When the device logs an AES allocation failure
+
+On one CoreS3, the AES driver logged `Failed to allocate memory` just before
+a TLS receive error cut off a reply. The [128-byte test profile](tests/ai-audio-128.defaults)
+keeps the 80 ms audio rings, 20-row display buffer and dynamic Wi-Fi transmit
+buffers. It makes ordinary allocations of 129–512 bytes try PSRAM first,
+leaving more internal RAM available for hardware that needs it.
+
+To try the profile, set its three entries in `firmware/sdkconfig.defaults.local`.
+Keep any other entries already there. From the firmware directory, use a new
+configuration filename so an old value cannot take precedence:
+
+```sh
+idf.py -B build-audio-128 -DSDKCONFIG=sdkconfig.audio-128 build
+```
+
+Check that the generated configuration contains
+`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=128`. For a matched control, build with
+512 and the same two audio options. The normal board default is 512.
+Longer stories still sounded choppy on the reporting unit with the 128-byte
+profile. See the [reply measurements](tests/ai-audio-device-observations.md)
+for the size and frequency of the playback waits.
+
 #### Measuring one reply
 
 Enable `CONFIG_STACKCHAN_AI_AUDIO_METRICS=y` on **both** comparison builds.

@@ -65,3 +65,37 @@ completed the first story (448 packets), accepted a wake-word interruption
 and completed a story after reconnect (359 packets). Another reply closed
 after 41 packets when the AES driver failed to allocate memory during a TLS
 read. The microphone fix therefore leaves a separate memory problem to address.
+
+### Internal RAM during reply playback
+
+The reporter opened AI.AGENT from the launcher on the same CoreS3 for both
+runs. Both builds included the microphone fix, per-reply metrics, 80 ms I²S
+buffers, the original 20-row RGB565 display buffer and dynamic Wi-Fi TX
+buffers. The generated configurations differed in one value:
+`CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL`. The PC replayed the same prompts. The
+server generated a new story each time.
+
+| Launcher observation | 512 bytes (board default) | 128 bytes |
+|---|---:|---:|
+| Lowest reported free internal heap | 6,208 B | 19,112 B |
+| First story | TTS stop, 448 packets | TTS stop, 403 packets |
+| Second story | AES allocation error, TLS read error, connection closed after 41 packets | TTS stop, 381 packets |
+| Wake word during the third story | Accepted, 272 ms to software drain | Accepted, 115 ms to software drain |
+| Story after goodbye and reconnect | TTS stop, 359 packets | TTS stop, 406 packets |
+
+All five 128-byte replies had zero full-queue drops. The second story had
+one frame-length empty-output wait (111 ms). The reporter found the speech
+and animation natural. Shrinking the display buffer to ten rows in a separate
+experiment had made the animation visibly choppy, so the 128-byte profile uses
+the original display configuration. Heap minima are for all internal memory.
+These captures do not measure the largest DMA block at the time of failure
+or establish a long-term error rate. The profile is opt-in.
+
+The reporter subsequently heard consistent audio cuts during longer stories
+with the same 128-byte setting and normal animation. On a fresh automatic
+start, both stories reached a normal TTS stop. The first logged 1,139 packets
+and codec writes, 533 frame-length empty-output waits (longest 213 ms), and
+1,048 full decode-queue waits. The second logged 1,120 packets and writes,
+596 empty waits (longest 317 ms), and 974 full-queue waits. Neither reply
+logged an AES allocation failure, a full-queue drop or a task-watchdog
+warning. The memory setting improved headroom but audible cutting persisted.
