@@ -53,3 +53,15 @@ immediately after the error. The original failed the first four checks. The
 corrected adapter passed all five. The earlier watchdog traces did not record
 the microphone driver's return value, so they cannot establish that a failed
 read triggered those warnings.
+
+On the physical CoreS3, a temporary startup probe called the same input API
+with input disabled, a closed driver handle, an empty buffer, and an open
+microphone with a 160-sample buffer. The results were false, false, false and
+true. The closed driver returned `ESP_ERR_INVALID_STATE`. The probe was
+removed from the normal launcher build.
+
+With just the read fix and the original display buffer, the launcher build
+completed the first story (448 packets), accepted a wake-word interruption
+and completed a story after reconnect (359 packets). Another reply closed
+after 41 packets when the AES driver failed to allocate memory during a TLS
+read. The microphone fix therefore leaves a separate memory problem to address.
