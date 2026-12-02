@@ -10,7 +10,7 @@ StackChan can show a face, move its head, and light its sides, but it has no way
 
 `AppPomodoro` is a Mooncake app named POMODORO. The launcher card is a tomato timer at 188 by 150, the same size as Setup and Dance. `PomodoroSession` owns a 25/5 cycle and a 15 minute break after 4 work rounds. It stores an absolute deadline. `onSleeping()` keeps calling `tick()` while the launcher or another app owns the screen, so the phase stays correct when the app is opened again. `onSleeping()` does not touch the avatar, servos, or LEDs.
 
-While the app is open the face shows the phase: focused doubt and a still head for work, a happy face with a slow 8 degree yaw sway for a short break, and sleepy eyes for a long break. A bar across the top of the 320x240 screen fills through the phase. Four dots show completed work rounds. The clock sits above the eyes.
+While the app is open the face shows the phase: focused doubt and a still head for work, a happy face with a slow 8 degree yaw sway for a short break, and sleepy eyes for a long break. A bar across the top of the 320x240 screen fills through the phase. Four dots show completed work rounds. Skipping a work phase goes to the short break without a dot, so the long break needs four rounds that ran out. The clock sits above the eyes.
 
 Gestures use the gravity direction in the CoreS3 screen frame (+X right, +Y up, +Z toward the viewer). The BMI270 reports the opposite vector, specific force, so `screen_accel` negates all three axes. A desk-upright sample on this robot was `ny=+0.98` before that flip. A nod toward the viewer, held, then returned upright, starts, pauses, or resumes. A lean onto the left side, held, then returned upright, skips the phase. A hard shake resets. The action commits on the return so the face is readable again. Fast motion is rejected because its magnitude is no longer one gravity. A tap on the face also starts or pauses. Head travel stays inside the upright bucket so the servos do not look like a nod.
 
@@ -23,6 +23,8 @@ Tilt to change the 25/5 lengths. The classic lengths are the behavior, and a dur
 Shake to skip. The existing detector already means a hard shake, and picking the robot up can trip it. Shake is the rare reset. Lost.
 
 `lookAtNormalized` or `IdleMotionModifier` for the break. Those commands leave the IMU upright bucket and would swallow nods. Lost.
+
+Counting a skipped work round. A dot would no longer mean finished work, and four skips in a row would earn the long break. Lost.
 
 Pre-encoded Ogg chimes through `Application::PlaySound()`. The launcher runs before the audio service is initialised, so the call faulted. A null check there would only silence the chime, and starting the audio service early pulls in the AI agent's stack. Lost.
 

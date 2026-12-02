@@ -161,19 +161,21 @@ void test_fourth_round_is_the_long_break()
 {
     PomodoroSession session(fast_config());
     session.start(0);
-    session.skip(0);  // short break after work 1
-    session.skip(0);  // work 2
-    session.skip(0);  // short break after work 2
-    session.skip(0);  // work 3
-    session.skip(0);  // short break after work 3
-    session.skip(0);  // work 4
-    auto snap = session.tick(0);
-    expect(snap.phase == PomodoroPhase::Work && snap.completed_rounds == 3, "six skips reach the fourth work");
     session.skip(10);
-    snap = session.tick(10);
-    expect(snap.phase == PomodoroPhase::LongBreak && snap.completed_rounds == 4, "the fourth work opens the long break");
-    session.reset(20);
-    snap = session.tick(20);
+    auto snap = session.tick(10);
+    expect(snap.phase == PomodoroPhase::ShortBreak && snap.completed_rounds == 0, "a skipped work round earns no dot");
+
+    // Work rounds finish at 1110, 2210 and 3310, each followed by a 100 ms break.
+    snap = session.tick(3410);
+    expect(snap.phase == PomodoroPhase::Work && snap.completed_rounds == 3, "three finished rounds reach the fourth work");
+    session.skip(3500);
+    snap = session.tick(3500);
+    expect(snap.phase == PomodoroPhase::ShortBreak && snap.completed_rounds == 3,
+           "skipping the fourth work does not open the long break");
+    snap = session.tick(4600);
+    expect(snap.phase == PomodoroPhase::LongBreak && snap.completed_rounds == 4, "the fourth finished work opens the long break");
+    session.reset(4700);
+    snap = session.tick(4700);
     expect(snap.phase == PomodoroPhase::Idle && !snap.set_complete, "reset abandons the set");
 }
 

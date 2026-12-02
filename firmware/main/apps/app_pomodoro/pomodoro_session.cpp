@@ -148,6 +148,11 @@ void PomodoroSession::skip(uint32_t now)
     if (_run == PomodoroRunState::Idle || _phase == PomodoroPhase::Idle) {
         return;
     }
+    // A dot is a finished work round, so skipping work earns none.
+    if (_phase == PomodoroPhase::Work) {
+        begin(PomodoroPhase::ShortBreak, now);
+        return;
+    }
     _deadline_ms = now;
     _run         = PomodoroRunState::Running;
     advance();
