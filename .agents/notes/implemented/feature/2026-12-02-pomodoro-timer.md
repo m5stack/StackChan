@@ -1,6 +1,6 @@
 # Agent Note: Pomodoro timer
 
-Status: implemented — Session and gesture tests pass on the host. The app is not flashed on a robot.
+Status: implemented — Host tests cover the session, gestures, and chimes.
 
 ## Problem
 
@@ -8,7 +8,7 @@ StackChan can show a face, move its head, and light its sides, but it has no way
 
 ## Decision
 
-`AppPomodoro` is a Mooncake app named POMODORO. `PomodoroSession` owns a 25/5 cycle and a 15 minute break after 4 work rounds. It stores an absolute deadline. `onSleeping()` keeps calling `tick()` while the launcher or another app owns the screen, so the phase stays correct when the app is opened again. `onSleeping()` does not touch the avatar, servos, or LEDs.
+`AppPomodoro` is a Mooncake app named POMODORO. The launcher card is a tomato timer at 188 by 150, the same size as Setup and Dance. `PomodoroSession` owns a 25/5 cycle and a 15 minute break after 4 work rounds. It stores an absolute deadline. `onSleeping()` keeps calling `tick()` while the launcher or another app owns the screen, so the phase stays correct when the app is opened again. `onSleeping()` does not touch the avatar, servos, or LEDs.
 
 While the app is open the face shows the phase: focused doubt and a still head for work, a happy face with a slow 8 degree yaw sway for a short break, and sleepy eyes for a long break. A bar across the top of the 320x240 screen fills through the phase. Four dots show completed work rounds. The clock sits above the eyes.
 
@@ -34,4 +34,4 @@ A timed phase that runs out sets `phase_ended` for that one tick. The app plays 
 
 While POMODORO is open, a line is logged when the pose or stage changes, and also when `nx ny nz` moves by 0.15 g. The fields are the stage (`wait`, `armed`, `holding`, `return`, `cooldown`), the pose (`upright`, `nod`, `left`, `unknown`), and the gravity-direction components. A committed nod or left lean adds `start` or `skip` on that line.
 
-The BMM150 is still unread. If a board's accelerometer is mirrored, the three axis constants at the top of `app_pomodoro.cpp` are the place to swap it. After the specific-force flip, a bow toward the viewer prints `nz` above `+0.50`. Host tests cover the session, the clock, and the nod and left-lean recognizer. They do not cover LVGL, the servos, or the LEDs. `WifiBoard::StartWifiConfigMode()` is virtual so the existing StackChan override compiles and routes setup through the app. The chime image was flashed to the connected CoreS3 from `feat/pomodoro`.
+The BMM150 is still unread. If a board's accelerometer is mirrored, the three axis constants at the top of `app_pomodoro.cpp` are the place to swap it. After the specific-force flip, a bow toward the viewer prints `nz` above `+0.50`. Host tests cover the session, the clock, the nod and left-lean recognizer, and the chime shapes. They do not cover LVGL, the servos, or the LEDs.
