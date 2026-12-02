@@ -26,11 +26,4 @@ constexpr int kChimeSampleRate = 48000;
 
 size_t render_phase_chime(PhaseChime chime, int16_t* dest, size_t capacity, int sample_rate = kChimeSampleRate);
 
-struct PhaseChimeOgg {
-    const uint8_t* data = nullptr;
-    size_t size         = 0;
-};
-
-PhaseChimeOgg phase_chime_ogg(PhaseChime chime);
-
 }  // namespace stackchan::pomodoro

@@ -103,19 +103,4 @@ size_t render_phase_chime(PhaseChime chime, int16_t* dest, size_t capacity, int 
     return count;
 }
 
-#include "pomodoro_chime_ogg.inc"
-
-PhaseChimeOgg phase_chime_ogg(PhaseChime chime)
-{
-    switch (chime) {
-        case PhaseChime::FocusDone:
-            return {kFocusDoneOgg, sizeof(kFocusDoneOgg)};
-        case PhaseChime::BreakDone:
-            return {kBreakDoneOgg, sizeof(kBreakDoneOgg)};
-        case PhaseChime::SetDone:
-            return {kSetDoneOgg, sizeof(kSetDoneOgg)};
-    }
-    return {};
-}
-
 }  // namespace stackchan::pomodoro

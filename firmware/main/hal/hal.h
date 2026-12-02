@@ -315,6 +315,12 @@ public:
     std::string startMicTest(std::function<void(MicTestStatus)> onStatusUpdate);
     void getMicWaveformFrame(std::vector<int16_t>& data);
     void clearupMicTest();
+    int getSpeakerSampleRate();
+    /**
+     * @brief Play mono PCM at getSpeakerSampleRate() on a background task. Works before the AI agent starts its
+     * audio service. Dropped while the speaker is already playing.
+     */
+    void playPcm(std::vector<int16_t> samples);
 
 private:
     bool _xiaozhi_start_requested = false;

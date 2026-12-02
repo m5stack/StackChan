@@ -24,13 +24,15 @@ Shake to skip. The existing detector already means a hard shake, and picking the
 
 `lookAtNormalized` or `IdleMotionModifier` for the break. Those commands leave the IMU upright bucket and would swallow nods. Lost.
 
+Pre-encoded Ogg chimes through `Application::PlaySound()`. The launcher runs before the audio service is initialised, so the call faulted. A null check there would only silence the chime, and starting the audio service early pulls in the AI agent's stack. Lost.
+
 Driving servos and LEDs from `onSleeping()`. The launcher and the other apps own the body then. Lost.
 
 ## Consequences
 
 Leaving POMODORO does not pause the deadline. Dance and EzData still warm-reboot, and that reboot drops the session. The session is not stored in the RTC.
 
-A timed phase that runs out sets `phase_ended` for that one tick. The app plays a short chime through the existing OGG player, including while another app is on screen. Skip and reset do not chime. Focus end rises. Break end climbs a little longer and lands higher, a send-off back to work. The long break ends with three notes.
+A timed phase that runs out sets `phase_ended` for that one tick. The app renders a short chime with `render_phase_chime()` at the speaker rate and plays it with `Hal::playPcm()`, including while another app is on screen. `playPcm()` writes to the board codec on a one-shot task. The Mooncake apps run before `Application::Initialize()` sets up the AI agent's audio service, so `Application::PlaySound()` would dereference a null codec there. A chime is dropped while the mic test or another chime holds the speaker. Skip and reset do not chime. Focus end rises. Break end climbs a little longer and lands higher, a send-off back to work. The long break ends with three notes.
 
 While POMODORO is open, a line is logged when the pose or stage changes, and also when `nx ny nz` moves by 0.15 g. The fields are the stage (`wait`, `armed`, `holding`, `return`, `cooldown`), the pose (`upright`, `nod`, `left`, `unknown`), and the gravity-direction components. A committed nod or left lean adds `start` or `skip` on that line.
 

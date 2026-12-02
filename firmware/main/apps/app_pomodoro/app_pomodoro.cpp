@@ -5,9 +5,8 @@
  */
 #include "app_pomodoro.h"
 #include "pomodoro_chime.h"
-#include <hal/board/hal_bridge.h>
 #include <hal/hal.h>
-#include <string_view>
+#include <vector>
 #include <mooncake.h>
 #include <mooncake_log.h>
 #include <assets/assets.h>
@@ -344,12 +343,15 @@ void AppPomodoro::play_phase_chime(const PomodoroSnapshot& snap)
     } else if (snap.phase == PomodoroPhase::Work) {
         chime = PhaseChime::BreakDone;
     }
-    const PhaseChimeOgg ogg = phase_chime_ogg(chime);
-    if (ogg.data == nullptr || ogg.size < 4) {
+    // The launcher runs before the AI agent's audio service exists, so write PCM to the codec directly.
+    const int rate = GetHAL().getSpeakerSampleRate();
+    std::vector<int16_t> pcm(render_phase_chime(chime, nullptr, 0, rate));
+    if (pcm.empty()) {
         return;
     }
+    pcm.resize(render_phase_chime(chime, pcm.data(), pcm.size(), rate));
     mclog::tagInfo(getAppInfo().name, "phase chime");
-    hal_bridge::app_play_sound(std::string_view(reinterpret_cast<const char*>(ogg.data), ogg.size));
+    GetHAL().playPcm(std::move(pcm));
 }
 
 void AppPomodoro::log_trace(const GestureTrace& trace)
