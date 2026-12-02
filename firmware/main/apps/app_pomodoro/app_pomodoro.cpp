@@ -131,7 +131,7 @@ void set_lights(uint8_t r, uint8_t g, uint8_t b)
 AppPomodoro::AppPomodoro()
 {
     setAppInfo().name = "POMODORO";
-    static auto icon  = assets::get_image("icon_bell.bin");
+    static auto icon  = assets::get_image("icon_pomodoro.bin");
     setAppInfo().icon = (void*)&icon;
     static uint32_t theme_color = 0xE8892C;
     setAppInfo().userData       = (void*)&theme_color;
