@@ -51,6 +51,18 @@ enum class ImuMotionEvent {
 };
 
 /**
+ * @brief Latest BMI270 sample. Axes are the CoreS3 screen frame:
+ * +X right, +Y up, +Z out of the display. Units are m/s^2.
+ */
+struct ImuSample {
+    float accel_x    = 0;
+    float accel_y    = 0;
+    float accel_z    = 0;
+    uint32_t millis  = 0;
+    bool valid       = false;
+};
+
+/**
  * @brief
  *
  */
@@ -255,6 +267,7 @@ public:
 
     /* ----------------------------------- IMU ---------------------------------- */
     uitk::Signal<ImuMotionEvent> onImuMotionEvent;
+    ImuSample getImuSample();
 
     /* ---------------------------------- Time ---------------------------------- */
     void syncRtcTimeToSystem();
