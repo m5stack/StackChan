@@ -16,6 +16,7 @@ namespace {
 using stackchan::pomodoro::AccelSample;
 using stackchan::pomodoro::PomodoroConfig;
 using stackchan::pomodoro::PomodoroGesture;
+using stackchan::pomodoro::GestureStage;
 using stackchan::pomodoro::PomodoroGestureRecognizer;
 using stackchan::pomodoro::PomodoroPhase;
 using stackchan::pomodoro::PomodoroRunState;
@@ -205,6 +206,9 @@ void test_gestures()
     recognizer.reset();
     expect(play(recognizer, upright(), 0, 300) == PomodoroGesture::None, "arm again");
     expect(play(recognizer, bow(35.f), 350, 700) == PomodoroGesture::None, "hold the bow");
+    expect(recognizer.trace().pose == TiltPose::Nod, "the held bow is a nod");
+    expect(recognizer.trace().stage == GestureStage::PendingReturn, "a long enough bow waits for the return");
+    expect(recognizer.trace().nz > 0.5f, "a bow toward the viewer is +Z");
     expect(play(recognizer, upright(), 750, 950) == PomodoroGesture::StartPause, "standing back up starts or pauses");
 
     expect(play(recognizer, bow(35.f), 1000, 1550) == PomodoroGesture::None, "cooldown ignores the next bow");

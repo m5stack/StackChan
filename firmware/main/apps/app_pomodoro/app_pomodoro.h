@@ -52,6 +52,12 @@ private:
     bool _accept_input  = false;
     uint32_t _last_imu_ms = 0;
     bool _have_imu        = false;
+    bool _have_trace      = false;
+    stackchan::pomodoro::GestureStage _logged_stage = stackchan::pomodoro::GestureStage::WaitUpright;
+    stackchan::pomodoro::TiltPose _logged_pose      = stackchan::pomodoro::TiltPose::Unknown;
+    float _logged_nx = 0;
+    float _logged_ny = 0;
+    float _logged_nz = 0;
     uint32_t _ui_tick     = 0;
     uint32_t _sway_tick   = 0;
     int _sway_dir         = 1;
@@ -70,6 +76,7 @@ private:
     void build_view();
     void destroy_view();
     void handle_input(uint32_t now);
+    void log_trace(const stackchan::pomodoro::GestureTrace& trace);
     bool sync_presence(const stackchan::pomodoro::PomodoroSnapshot& snap);
     void apply_presence(const stackchan::pomodoro::PomodoroSnapshot& snap);
     void refresh_view(const stackchan::pomodoro::PomodoroSnapshot& snap, uint32_t now);

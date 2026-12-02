@@ -12,7 +12,7 @@ StackChan can show a face, move its head, and light its sides, but it has no way
 
 While the app is open the face shows the phase: focused doubt and a still head for work, a happy face with a slow 8 degree yaw sway for a short break, and sleepy eyes for a long break. A bar across the top of the 320x240 screen fills through the phase. Four dots show completed work rounds. The clock sits above the eyes.
 
-Gestures use gravity in the CoreS3 screen frame (+X right, +Y up, +Z toward the viewer). A nod toward the viewer, held, then returned upright, starts, pauses, or resumes. A lean onto the left side, held, then returned upright, skips the phase. A hard shake resets. The action commits on the return so the face is readable again. Fast motion is rejected because its magnitude is no longer one gravity. A tap on the face also starts or pauses. Head travel stays inside the upright bucket so the servos do not look like a nod.
+Gestures use the gravity direction in the CoreS3 screen frame (+X right, +Y up, +Z toward the viewer). The BMI270 reports the opposite vector, specific force, so `screen_accel` negates all three axes. A desk-upright sample on this robot was `ny=+0.98` before that flip. A nod toward the viewer, held, then returned upright, starts, pauses, or resumes. A lean onto the left side, held, then returned upright, skips the phase. A hard shake resets. The action commits on the return so the face is readable again. Fast motion is rejected because its magnitude is no longer one gravity. A tap on the face also starts or pauses. Head travel stays inside the upright bucket so the servos do not look like a nod.
 
 ## Alternatives considered
 
@@ -30,4 +30,6 @@ Driving servos and LEDs from `onSleeping()`. The launcher and the other apps own
 
 Leaving POMODORO does not pause the deadline. Dance and EzData still warm-reboot, and that reboot drops the session. The session is not stored in the RTC.
 
-The BMM150 is still unread. If a board's accelerometer is mirrored, the three axis constants at the top of `app_pomodoro.cpp` are the place to swap it. Host tests cover the session, the clock, and the nod and left-lean recognizer. They do not cover LVGL, the servos, or the LEDs. `WifiBoard::StartWifiConfigMode()` is virtual so the existing StackChan override compiles and routes setup through the app. The session has not been flashed.
+While POMODORO is open, a line is logged when the pose or stage changes, and also when `nx ny nz` moves by 0.15 g. The fields are the stage (`wait`, `armed`, `holding`, `return`, `cooldown`), the pose (`upright`, `nod`, `left`, `unknown`), and the gravity-direction components. A committed nod or left lean adds `start` or `skip` on that line.
+
+The BMM150 is still unread. If a board's accelerometer is mirrored, the three axis constants at the top of `app_pomodoro.cpp` are the place to swap it. After the specific-force flip, a bow toward the viewer prints `nz` above `+0.50`. Host tests cover the session, the clock, and the nod and left-lean recognizer. They do not cover LVGL, the servos, or the LEDs. `WifiBoard::StartWifiConfigMode()` is virtual so the existing StackChan override compiles and routes setup through the app. The session has not been flashed.

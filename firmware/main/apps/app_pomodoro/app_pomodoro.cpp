@@ -19,13 +19,16 @@ using namespace uitk::lvgl_cpp;
 
 namespace {
 
-// Raw CoreS3 BMI270 axes match the screen frame. Swap one entry if a board is mirrored.
+// The BMI270 reports specific force. Upright on the desk, a sample from this
+// robot was about (0, +g, 0), so +Y is screen up. The recognizer classifies
+// the gravity direction, which is the opposite vector.
 constexpr int kAxisX   = 0;
 constexpr int kAxisY   = 1;
 constexpr int kAxisZ   = 2;
-constexpr float kSignX = 1.f;
-constexpr float kSignY = 1.f;
-constexpr float kSignZ = 1.f;
+constexpr float kSignX = -1.f;
+constexpr float kSignY = -1.f;
+constexpr float kSignZ = -1.f;
+constexpr float kLogStep = 0.15f;
 
 constexpr int kBarWidth = 320;
 constexpr int kDotCount = 4;
@@ -79,6 +82,38 @@ uint32_t accent_for(PomodoroPhase phase, PomodoroRunState run, bool set_complete
     return 0xFFFFFF;
 }
 
+const char* stage_name(GestureStage stage)
+{
+    switch (stage) {
+        case GestureStage::WaitUpright:
+            return "wait";
+        case GestureStage::Armed:
+            return "armed";
+        case GestureStage::Holding:
+            return "holding";
+        case GestureStage::PendingReturn:
+            return "return";
+        case GestureStage::Cooldown:
+            return "cooldown";
+    }
+    return "wait";
+}
+
+const char* pose_name(TiltPose pose)
+{
+    switch (pose) {
+        case TiltPose::Unknown:
+            return "unknown";
+        case TiltPose::Upright:
+            return "upright";
+        case TiltPose::Nod:
+            return "nod";
+        case TiltPose::Left:
+            return "left";
+    }
+    return "unknown";
+}
+
 void set_lights(uint8_t r, uint8_t g, uint8_t b)
 {
     auto& stackchan = GetStackChan();
@@ -112,6 +147,7 @@ void AppPomodoro::onOpen()
     const PomodoroSnapshot snap = _session.tick(now);
     _gesture.reset();
     _have_imu      = false;
+    _have_trace    = false;
     _have_presence = false;
     _accept_input  = true;
 
@@ -270,6 +306,7 @@ void AppPomodoro::handle_input(uint32_t now)
         _have_imu    = true;
         _last_imu_ms = sample.millis;
         const PomodoroGesture gesture = _gesture.update(screen_accel(sample), sample.millis);
+        log_trace(_gesture.trace());
         if (gesture == PomodoroGesture::StartPause) {
             _toggle_requested.store(true);
         } else if (gesture == PomodoroGesture::Skip) {
@@ -290,6 +327,35 @@ void AppPomodoro::handle_input(uint32_t now)
     if (_toggle_requested.exchange(false)) {
         _session.toggle(now);
     }
+}
+
+void AppPomodoro::log_trace(const GestureTrace& trace)
+{
+    bool moved = false;
+    if (_have_trace) {
+        const float dx = trace.nx - _logged_nx;
+        const float dy = trace.ny - _logged_ny;
+        const float dz = trace.nz - _logged_nz;
+        moved           = dx * dx + dy * dy + dz * dz >= kLogStep * kLogStep;
+    }
+    if (_have_trace && trace.stage == _logged_stage && trace.pose == _logged_pose && !moved) {
+        return;
+    }
+    _have_trace   = true;
+    _logged_stage = trace.stage;
+    _logged_pose  = trace.pose;
+    _logged_nx    = trace.nx;
+    _logged_ny    = trace.ny;
+    _logged_nz    = trace.nz;
+
+    const char* action = "";
+    if (trace.gesture == PomodoroGesture::StartPause) {
+        action = " start";
+    } else if (trace.gesture == PomodoroGesture::Skip) {
+        action = " skip";
+    }
+    mclog::tagInfo(getAppInfo().name, "{} {} nx={:.2f} ny={:.2f} nz={:.2f}{}", stage_name(trace.stage), pose_name(trace.pose),
+                   trace.nx, trace.ny, trace.nz, action);
 }
 
 bool AppPomodoro::sync_presence(const PomodoroSnapshot& snap)

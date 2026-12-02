@@ -34,6 +34,30 @@ enum class TiltPose {
     Left,
 };
 
+enum class GestureStage {
+    WaitUpright = 0,
+    Armed,
+    Holding,
+    PendingReturn,
+    Cooldown,
+};
+
+/**
+ * @brief What the recognizer saw on its latest sample.
+ *
+ * nx, ny, nz are acceleration divided by gravity in the screen frame.
+ * They stay filled when the magnitude is outside one gravity, so a log can
+ * show a shake or a mirrored axis.
+ */
+struct GestureTrace {
+    TiltPose pose           = TiltPose::Unknown;
+    GestureStage stage      = GestureStage::WaitUpright;
+    PomodoroGesture gesture = PomodoroGesture::None;
+    float nx                = 0;
+    float ny                = 0;
+    float nz                = 0;
+};
+
 TiltPose classify_tilt(const AccelSample& sample, float gravity = 9.80665f);
 
 /**
@@ -49,18 +73,15 @@ public:
 
     PomodoroGesture update(const AccelSample& sample, uint32_t now_ms);
     void reset();
+    const GestureTrace& trace() const
+    {
+        return _trace;
+    }
 
 private:
-    enum class Stage {
-        WaitUpright,
-        Armed,
-        Holding,
-        PendingReturn,
-        Cooldown,
-    };
-
     float _gravity;
-    Stage _stage           = Stage::WaitUpright;
+    GestureStage _stage    = GestureStage::WaitUpright;
+    GestureTrace _trace;
     TiltPose _hold_pose    = TiltPose::Unknown;
     PomodoroGesture _pending = PomodoroGesture::None;
     bool _timing           = false;
