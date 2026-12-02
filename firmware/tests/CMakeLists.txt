@@ -21,6 +21,7 @@ add_executable(pomodoro_test
     pomodoro_test.cpp
     ../main/apps/app_pomodoro/pomodoro_session.cpp
     ../main/apps/app_pomodoro/pomodoro_gesture.cpp
+    ../main/apps/app_pomodoro/pomodoro_chime.cpp
 )
 
 target_include_directories(pomodoro_test PRIVATE

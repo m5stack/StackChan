@@ -102,6 +102,7 @@ PomodoroSnapshot PomodoroSession::snapshot(uint32_t now) const
     snap.completed_rounds = _completed_rounds;
     snap.rounds_per_set   = _config.rounds_per_set;
     snap.set_complete     = _set_complete;
+    snap.phase_ended      = _phase_ended;
     snap.remaining_ms     = (_run == PomodoroRunState::Running) ? remaining_until(now) : _remaining_ms;
     return snap;
 }
@@ -161,14 +162,17 @@ void PomodoroSession::reset(uint32_t now)
     _duration_ms      = _config.work_ms;
     _remaining_ms     = _config.work_ms;
     _deadline_ms      = now;
+    _phase_ended      = false;
 }
 
 PomodoroSnapshot PomodoroSession::tick(uint32_t now)
 {
-    int steps = 0;
+    int steps     = 0;
+    _phase_ended  = false;
     while (_run == PomodoroRunState::Running && time_reached(now, _deadline_ms)) {
         const uint32_t previous_deadline = _deadline_ms;
         advance();
+        _phase_ended = true;
         if (_run != PomodoroRunState::Running || _deadline_ms == previous_deadline) {
             break;
         }

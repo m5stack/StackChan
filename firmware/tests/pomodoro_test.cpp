@@ -3,6 +3,7 @@
  *
  * SPDX-License-Identifier: MIT
  */
+#include <apps/app_pomodoro/pomodoro_chime.h>
 #include <apps/app_pomodoro/pomodoro_gesture.h>
 #include <apps/app_pomodoro/pomodoro_session.h>
 #include <cmath>
@@ -17,7 +18,10 @@ using stackchan::pomodoro::AccelSample;
 using stackchan::pomodoro::PomodoroConfig;
 using stackchan::pomodoro::PomodoroGesture;
 using stackchan::pomodoro::GestureStage;
+using stackchan::pomodoro::PhaseChime;
 using stackchan::pomodoro::PomodoroGestureRecognizer;
+using stackchan::pomodoro::kChimeSampleRate;
+using stackchan::pomodoro::render_phase_chime;
 using stackchan::pomodoro::PomodoroPhase;
 using stackchan::pomodoro::PomodoroRunState;
 using stackchan::pomodoro::PomodoroSession;
@@ -136,11 +140,15 @@ void test_pause_resume_and_skip()
     expect(snap.phase == PomodoroPhase::Work && snap.remaining_ms == 1, "resume continues the frozen time");
     snap = session.tick(5600);
     expect(snap.phase == PomodoroPhase::ShortBreak, "work ends after the resumed remainder");
+    expect(snap.phase_ended, "a finished work phase asks for a chime");
     expect(snap.completed_rounds == 1, "one round is complete");
+    snap = session.tick(5601);
+    expect(!snap.phase_ended, "the chime is requested once");
 
-    session.skip(5600);
-    snap = session.tick(5600);
+    session.skip(5601);
+    snap = session.tick(5601);
     expect(snap.phase == PomodoroPhase::Work && snap.run == PomodoroRunState::Running, "skip leaves the break");
+    expect(!snap.phase_ended, "skip does not chime");
 
     session.pause(5700);
     session.skip(5800);
@@ -193,6 +201,34 @@ void test_tilt_classes()
     expect(classify_tilt({0.f, kG, 0.f}) == TiltPose::Unknown, "upside down is not a command");
 }
 
+void test_chime_shape()
+{
+    int16_t focus[kChimeSampleRate];
+    int16_t rest[kChimeSampleRate];
+    const size_t focus_n = render_phase_chime(PhaseChime::FocusDone, focus, kChimeSampleRate);
+    const size_t rest_n  = render_phase_chime(PhaseChime::BreakDone, rest, kChimeSampleRate);
+    expect(focus_n > kChimeSampleRate / 3 && focus_n < kChimeSampleRate, "the focus chime is under a second");
+    expect(rest_n > focus_n + 4800 && rest_n < kChimeSampleRate, "the break chime runs a little longer");
+    int32_t peak = 0;
+    for (size_t i = 0; i < focus_n; ++i) {
+        const int32_t mag = std::abs(static_cast<int32_t>(focus[i]));
+        if (mag > peak) {
+            peak = mag;
+        }
+    }
+    expect(peak > 2000 && peak < 20000, "the focus chime is audible and not clipped");
+    int32_t rest_peak = 0;
+    for (size_t i = 0; i < rest_n; ++i) {
+        const int32_t mag = std::abs(static_cast<int32_t>(rest[i]));
+        if (mag > rest_peak) {
+            rest_peak = mag;
+        }
+    }
+    expect(rest_peak > 2000 && rest_peak < 20000, "the break chime is audible and not clipped");
+    const size_t shared = focus_n < rest_n ? focus_n : rest_n;
+    expect(std::memcmp(focus, rest, shared * sizeof(int16_t)) != 0, "focus and break chimes differ");
+}
+
 void test_gestures()
 {
     PomodoroGestureRecognizer recognizer;
@@ -237,6 +273,7 @@ int main()
     test_pause_resume_and_skip();
     test_fourth_round_is_the_long_break();
     test_clock_wrap();
+    test_chime_shape();
     test_tilt_classes();
     test_gestures();
     return 0;

@@ -40,6 +40,7 @@ struct PomodoroSnapshot {
     uint8_t completed_rounds  = 0;
     uint8_t rounds_per_set    = 4;
     bool set_complete         = false;
+    bool phase_ended          = false;
 };
 
 /**
@@ -74,6 +75,7 @@ private:
     uint32_t _remaining_ms     = 0;
     uint8_t _completed_rounds  = 0;
     bool _set_complete         = false;
+    bool _phase_ended          = false;
 
     uint32_t duration_for(PomodoroPhase phase) const;
     void begin(PomodoroPhase phase, uint32_t start_ms);

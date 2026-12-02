@@ -4,7 +4,10 @@
  * SPDX-License-Identifier: MIT
  */
 #include "app_pomodoro.h"
+#include "pomodoro_chime.h"
+#include <hal/board/hal_bridge.h>
 #include <hal/hal.h>
+#include <string_view>
 #include <mooncake.h>
 #include <mooncake_log.h>
 #include <assets/assets.h>
@@ -180,6 +183,7 @@ void AppPomodoro::onRunning()
     const uint32_t now = GetHAL().millis();
     handle_input(now);
     const PomodoroSnapshot snap = _session.tick(now);
+    play_phase_chime(snap);
     const bool presence_changed = sync_presence(snap);
 
     if (snap.phase == PomodoroPhase::ShortBreak && snap.run == PomodoroRunState::Running &&
@@ -202,7 +206,7 @@ void AppPomodoro::onRunning()
 void AppPomodoro::onSleeping()
 {
     // The deadline keeps moving while the launcher or another app owns the screen.
-    _session.tick(GetHAL().millis());
+    play_phase_chime(_session.tick(GetHAL().millis()));
 }
 
 void AppPomodoro::onClose()
@@ -327,6 +331,25 @@ void AppPomodoro::handle_input(uint32_t now)
     if (_toggle_requested.exchange(false)) {
         _session.toggle(now);
     }
+}
+
+void AppPomodoro::play_phase_chime(const PomodoroSnapshot& snap)
+{
+    if (!snap.phase_ended) {
+        return;
+    }
+    PhaseChime chime = PhaseChime::FocusDone;
+    if (snap.set_complete && snap.phase == PomodoroPhase::Idle) {
+        chime = PhaseChime::SetDone;
+    } else if (snap.phase == PomodoroPhase::Work) {
+        chime = PhaseChime::BreakDone;
+    }
+    const PhaseChimeOgg ogg = phase_chime_ogg(chime);
+    if (ogg.data == nullptr || ogg.size < 4) {
+        return;
+    }
+    mclog::tagInfo(getAppInfo().name, "phase chime");
+    hal_bridge::app_play_sound(std::string_view(reinterpret_cast<const char*>(ogg.data), ogg.size));
 }
 
 void AppPomodoro::log_trace(const GestureTrace& trace)

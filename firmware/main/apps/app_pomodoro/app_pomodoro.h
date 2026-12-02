@@ -77,6 +77,7 @@ private:
     void destroy_view();
     void handle_input(uint32_t now);
     void log_trace(const stackchan::pomodoro::GestureTrace& trace);
+    void play_phase_chime(const stackchan::pomodoro::PomodoroSnapshot& snap);
     bool sync_presence(const stackchan::pomodoro::PomodoroSnapshot& snap);
     void apply_presence(const stackchan::pomodoro::PomodoroSnapshot& snap);
     void refresh_view(const stackchan::pomodoro::PomodoroSnapshot& snap, uint32_t now);
