@@ -45,7 +45,9 @@ AccelSample screen_accel(const ImuSample& sample)
 const char* phase_text(const PomodoroSnapshot& snap, uint32_t now)
 {
     if (snap.run == PomodoroRunState::Paused) {
-        return "Paused";
+        // A focus round that has not begun waits after a break.
+        const bool unstarted = snap.phase == PomodoroPhase::Work && snap.remaining_ms == snap.duration_ms;
+        return unstarted ? "Nod to focus" : "Paused";
     }
     if (snap.set_complete && snap.phase == PomodoroPhase::Idle) {
         return "All done";

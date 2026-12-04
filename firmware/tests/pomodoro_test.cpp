@@ -117,7 +117,24 @@ void test_defaults_and_full_set()
     expect(snap.remaining_ms == 1, "1 ms remains at t=999");
     expect(snap.completed_rounds == 0, "the open round is not complete");
 
-    snap = fast.tick(4800);
+    snap = fast.tick(1100);
+    expect(snap.phase == PomodoroPhase::Work && snap.run == PomodoroRunState::Paused, "focus waits after a short break");
+    expect(snap.remaining_ms == 1000 && snap.phase_ended, "the waiting round is whole and the break end chimes");
+    snap = fast.tick(60000);
+    expect(snap.run == PomodoroRunState::Paused && snap.remaining_ms == 1000, "nothing runs until someone is back");
+
+    uint32_t now = 60000;
+    for (int round = 0; round < 2; ++round) {
+        fast.toggle(now);
+        now += 1100;  // 1000 ms of focus, then a 100 ms break
+        snap = fast.tick(now);
+    }
+    expect(snap.completed_rounds == 3 && snap.run == PomodoroRunState::Paused, "each later round waits too");
+    fast.toggle(now);
+    snap = fast.tick(now + 1000);
+    expect(snap.phase == PomodoroPhase::LongBreak && snap.completed_rounds == 4, "the fourth round opens the long break");
+
+    snap = fast.tick(now + 1500);
     expect(snap.phase == PomodoroPhase::Idle, "a full set returns to idle");
     expect(snap.run == PomodoroRunState::Idle, "the set stops after the long break");
     expect(snap.set_complete, "finishing the long break marks the set complete");
@@ -165,13 +182,21 @@ void test_fourth_round_is_the_long_break()
     auto snap = session.tick(10);
     expect(snap.phase == PomodoroPhase::ShortBreak && snap.completed_rounds == 0, "a skipped work round earns no dot");
 
-    // Work rounds finish at 1110, 2210 and 3310, each followed by a 100 ms break.
-    snap = session.tick(3410);
+    // Start each round once its break is over: 1000 ms of focus, then a 100 ms break.
+    uint32_t now = 110;
+    for (int round = 0; round < 3; ++round) {
+        session.tick(now);
+        session.toggle(now);
+        now += 1100;
+    }
+    snap = session.tick(now);
     expect(snap.phase == PomodoroPhase::Work && snap.completed_rounds == 3, "three finished rounds reach the fourth work");
     session.skip(3500);
     snap = session.tick(3500);
     expect(snap.phase == PomodoroPhase::ShortBreak && snap.completed_rounds == 3,
            "skipping the fourth work does not open the long break");
+    session.tick(3600);
+    session.toggle(3600);
     snap = session.tick(4600);
     expect(snap.phase == PomodoroPhase::LongBreak && snap.completed_rounds == 4, "the fourth finished work opens the long break");
     session.reset(4700);

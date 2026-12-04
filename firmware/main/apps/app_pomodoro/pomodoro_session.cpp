@@ -71,7 +71,12 @@ void PomodoroSession::advance()
         return;
     }
     if (_phase == PomodoroPhase::ShortBreak) {
-        begin(PomodoroPhase::Work, boundary);
+        // The next focus round waits for a nod or tap, in case nobody is at the desk.
+        _phase        = PomodoroPhase::Work;
+        _run          = PomodoroRunState::Paused;
+        _duration_ms  = _config.work_ms;
+        _remaining_ms = _config.work_ms;
+        _deadline_ms  = boundary;
         return;
     }
     if (_phase == PomodoroPhase::LongBreak) {
@@ -151,6 +156,11 @@ void PomodoroSession::skip(uint32_t now)
     // A dot is a finished work round, so skipping work earns none.
     if (_phase == PomodoroPhase::Work) {
         begin(PomodoroPhase::ShortBreak, now);
+        return;
+    }
+    // Skipping a break means someone is here, so focus starts at once.
+    if (_phase == PomodoroPhase::ShortBreak) {
+        begin(PomodoroPhase::Work, now);
         return;
     }
     _deadline_ms = now;
