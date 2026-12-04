@@ -6,7 +6,10 @@
 #include "hal.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <esp_heap_caps.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <mooncake_log.h>
 #include <memory>
 #include <vector>
@@ -28,6 +31,22 @@ struct MicTestFrame {
     int16_t mic;
     int16_t reference;
 };
+
+std::atomic<bool> _pcm_playing{false};
+
+void _pcm_task(void* arg)
+{
+    std::unique_ptr<std::vector<int16_t>> samples(static_cast<std::vector<int16_t>*>(arg));
+    auto audio_codec = Board::GetInstance().GetAudioCodec();
+    // Start() loads the saved speaker volume. The AI agent's audio service calls it too.
+    audio_codec->Start();
+    audio_codec->EnableOutput(true);
+    audio_codec->OutputData(*samples);
+    audio_codec->EnableOutput(false);
+    samples.reset();
+    _pcm_playing.store(false);
+    vTaskDelete(NULL);
+}
 
 }  // namespace
 
@@ -170,5 +189,30 @@ void Hal::clearupMicTest()
 
     if (audio_codec->input_enabled()) {
         audio_codec->EnableInput(false);
+    }
+}
+
+int Hal::getSpeakerSampleRate()
+{
+    auto audio_codec = Board::GetInstance().GetAudioCodec();
+    return audio_codec ? audio_codec->output_sample_rate() : 0;
+}
+
+void Hal::playPcm(std::vector<int16_t> samples)
+{
+    auto audio_codec = Board::GetInstance().GetAudioCodec();
+    if (!audio_codec || samples.empty()) {
+        return;
+    }
+    // Output is already on while the mic test or the AI agent owns the speaker.
+    if (audio_codec->output_enabled() || _pcm_playing.exchange(true)) {
+        mclog::tagInfo(_tag, "speaker busy, pcm dropped");
+        return;
+    }
+    auto* job = new std::vector<int16_t>(std::move(samples));
+    if (xTaskCreate(_pcm_task, "pcm", 6144, job, 2, NULL) != pdPASS) {
+        mclog::tagError(_tag, "failed to start pcm task");
+        delete job;
+        _pcm_playing.store(false);
     }
 }

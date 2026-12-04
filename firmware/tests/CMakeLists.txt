@@ -16,3 +16,19 @@ target_include_directories(motion_math_test PRIVATE
 target_compile_features(motion_math_test PRIVATE cxx_std_17)
 
 add_test(NAME motion_math_test COMMAND $<TARGET_FILE:motion_math_test>)
+
+add_executable(pomodoro_test
+    pomodoro_test.cpp
+    ../main/apps/app_pomodoro/pomodoro_session.cpp
+    ../main/apps/app_pomodoro/pomodoro_gesture.cpp
+    ../main/apps/app_pomodoro/pomodoro_chime.cpp
+)
+
+target_include_directories(pomodoro_test PRIVATE
+    ../main
+)
+
+target_compile_features(pomodoro_test PRIVATE cxx_std_17)
+target_compile_options(pomodoro_test PRIVATE -Wall -Wextra -Werror)
+
+add_test(NAME pomodoro_test COMMAND $<TARGET_FILE:pomodoro_test>)
