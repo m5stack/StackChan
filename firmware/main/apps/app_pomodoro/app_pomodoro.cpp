@@ -182,9 +182,10 @@ void AppPomodoro::onRunning()
     LvglLockGuard lock;
 
     const uint32_t now = GetHAL().millis();
+    // End an expired phase first. A tap at 00:00 then pauses the next phase, not the finished one.
+    play_phase_chime(_session.tick(now));
     handle_input(now);
     const PomodoroSnapshot snap = _session.tick(now);
-    play_phase_chime(snap);
     const bool presence_changed = sync_presence(snap);
 
     if (snap.phase == PomodoroPhase::ShortBreak && snap.run == PomodoroRunState::Running &&

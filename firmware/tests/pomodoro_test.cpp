@@ -172,6 +172,16 @@ void test_pause_resume_and_skip()
     snap = session.tick(5800);
     expect(snap.phase == PomodoroPhase::ShortBreak && snap.run == PomodoroRunState::Running,
            "skip from pause starts the next phase");
+
+    // The app ticks before it handles input, so a tap at 00:00 lands on the next phase.
+    PomodoroSession expiring(fast_config());
+    expiring.start(0);
+    expiring.tick(1000);
+    expiring.toggle(1000);
+    snap = expiring.tick(1000);
+    expect(snap.phase == PomodoroPhase::ShortBreak && snap.run == PomodoroRunState::Paused,
+           "a tap as focus expires pauses the break");
+    expect(snap.remaining_ms == 100 && snap.completed_rounds == 1, "the finished round counts and the break is whole");
 }
 
 void test_fourth_round_is_the_long_break()
