@@ -1,6 +1,23 @@
 # AI.AGENT audio observations on one CoreS3 StackChan
 
-These measurements predate the task placement change in #145. The rebased trial has not yet been measured on hardware.
+## After #145, same-board comparison
+
+On December 12 we tested `3d7f1a7` on the reporting CoreS3 using ESP-IDF 6.1. The owner opened AI.AGENT from the home screen. Both builds used the same Wi-Fi, voice, English prompt, diagnostics and 512-byte internal allocation setting. Only `STACKCHAN_AI_AUDIO_TRIAL` differed in the generated configuration. Both bench images blocked OTA writes to the factory app slot.
+
+With the PR's normal microphone routing, the trial-off build entered MQTT listening, but we could not verify a long reply to the request. The trial-on build opened two WebSocket sessions. The first closed shortly after entering listening. In the second, the log showed an AES allocation failure followed by TLS send error `-132` and the owner saw a network error.
+
+To get a spoken request through reliably enough to compare playback, we repeated both arms using the same **bench-only MIC2 input routing**. On this unit MIC2 picks up the external speaker. Both builds read the microphone from TDM slot 2, set gain on MIC2, and placed the microphone before the speaker reference (slot 1) in the input frames. Neither this routing change nor the OTA guard is part of the PR. The separate microphone error-reporting fix is in [#147](https://github.com/m5stack/StackChan/pull/147).
+
+| Trial / transport | First reply, speaking state | Owner's listening report | Waits ≥60 ms / longest wait | Second reply, wake word at 3 s | Local abort to software drain |
+|---|---:|---|---:|---|---:|
+| Off / MQTT+UDP | 78.75 s | Words cut out | 369 / 768 ms | Interrupted | 0 ms |
+| On / WebSocket | 74.11 s | Sounded natural | 1 / 67 ms | Interrupted | 90 ms |
+
+Both first replies ended with a normal TTS stop. Of 626 packets received in the off reply, 626 reached the output function. The receiver counted 678 skipped sequence numbers. In the on reply, 1,229 packets reached the output function and none was dropped because the decode queue was full. WebSocket does not supply the equivalent sequence count. The waits are software measurements. We did not time the audible tail after interruption.
+
+The PC played the same request twice in each arm. The first off transcript did not contain “train”; the first on transcript and both interruption requests did. The stories were generated separately. This is one long reply per setting on one board. The option changes transport, queue handling and buffer size together, so this comparison cannot establish which change helped.
+
+## Before #145
 
 On 2026-11-30, the board used to report issue #54 ran the per-reply instrumentation from `946515d`. Both comparison builds had `CONFIG_STACKCHAN_AI_AUDIO_METRICS=y`. A Windows PC speaker played the same recorded English prompt for both builds: “Tell me a story about a train journey in three sentences, in English.” The device stayed in English mode with its existing model, voice, volume and Wi-Fi settings. Each request generated a new reply. The PC recorded USB console events, including a boolean for whether speech recognition contained “train”.
 
