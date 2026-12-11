@@ -498,7 +498,7 @@ index 7ee973c..8de99db 100644
      /**
       * WiFi connection timeout callback
 diff --git a/main/boards/m5stack/core-s3/cores3_audio_codec.cc b/main/boards/m5stack/core-s3/cores3_audio_codec.cc
-index 84c4af6..97339c3 100644
+index 84c4af6..8d46b51 100644
 --- a/main/boards/m5stack/core-s3/cores3_audio_codec.cc
 +++ b/main/boards/m5stack/core-s3/cores3_audio_codec.cc
 @@ -1,20 +1,24 @@
@@ -552,7 +552,21 @@ index 84c4af6..97339c3 100644
              .channel = 1,
              .channel_mask = 0,
              .sample_rate = (uint32_t)output_sample_rate_,
-@@ -239,8 +243,24 @@ int CoreS3AudioCodec::Read(int16_t* dest, int samples) {
+@@ -232,15 +236,36 @@ void CoreS3AudioCodec::EnableOutput(bool enable) {
+ }
+ 
+ int CoreS3AudioCodec::Read(int16_t* dest, int samples) {
+-    if (input_enabled_) {
+-        ESP_ERROR_CHECK_WITHOUT_ABORT(esp_codec_dev_read(input_dev_, (void*)dest, samples * sizeof(int16_t)));
++    if (!input_enabled_ || samples <= 0) {
++        return 0;
++    }
++    const int result = esp_codec_dev_read(input_dev_, dest, samples * sizeof(*dest));
++    if (result != ESP_CODEC_DEV_OK) {
++        ESP_ERROR_CHECK_WITHOUT_ABORT(result);
++        return 0;
+     }
+     return samples;
  }
  
  int CoreS3AudioCodec::Write(const int16_t* data, int samples) {
