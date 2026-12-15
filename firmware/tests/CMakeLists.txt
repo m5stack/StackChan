@@ -32,3 +32,8 @@ target_compile_features(pomodoro_test PRIVATE cxx_std_17)
 target_compile_options(pomodoro_test PRIVATE -Wall -Wextra -Werror)
 
 add_test(NAME pomodoro_test COMMAND $<TARGET_FILE:pomodoro_test>)
+
+add_executable(reply_audio_metrics_test reply_audio_metrics_test.cpp)
+target_include_directories(reply_audio_metrics_test PRIVATE ../main)
+target_compile_features(reply_audio_metrics_test PRIVATE cxx_std_17)
+add_test(NAME reply_audio_metrics_test COMMAND $<TARGET_FILE:reply_audio_metrics_test>)
