@@ -1,0 +1,25 @@
+NOTICE - third-party audio embedded in this feature
+
+The optional boot self-test (CONFIG_STACKCHAN_SONG_SELFTEST, off by default)
+embeds one short audio excerpt as a test vector in song_test_vectors.h. It is
+compiled into the firmware image only when that option is enabled.
+
+Embedded excerpt
+  Track:     music-hd-0044 (hd-classical) from the MUSAN corpus
+  Composer:  Peter Philips
+  Performer: Jon Sayles
+  License:   United States Public Domain
+  Corpus:    MUSAN, https://www.openslr.org/17/
+             D. Snyder, G. Chen, D. Povey, "MUSAN: A Music, Speech, and Noise
+             Corpus," 2015, arXiv:1510.08484.
+
+The embedded data is a resampled (16 kHz mono) and truncated (1 second) excerpt
+of the loudest window of that recording, stored as quantized int8 PCM and the
+corresponding int8 feature map, used only for on-device feature/model parity
+testing. This track is in the US Public Domain, so no copyleft or attribution
+obligations attach to its redistribution here; the attribution above is provided
+as good practice.
+
+The model weights themselves are trained on the broader MUSAN corpus and are
+published separately, with their own model card, at
+https://huggingface.co/Rahuladitya/stack-chan-song-detector.

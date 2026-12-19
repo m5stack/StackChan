@@ -299,6 +299,12 @@ if(CONFIG_IDF_TARGET_ESP32S3)
     list(APPEND SOURCES "${XIAOZHI_MAIN_DIR}/boards/common/esp32_camera.cc")
 endif()
 
+# Song-reactive dance pulls in esp-tflite-micro only when the feature is enabled.
+set(SONG_DETECTOR_REQUIRES "")
+if(CONFIG_STACKCHAN_SONG_DETECTOR)
+    list(APPEND SONG_DETECTOR_REQUIRES esp-tflite-micro)
+endif()
+
 idf_component_register(SRCS ${SOURCES}
                     EMBED_FILES ${LANG_SOUNDS} ${COMMON_SOUNDS}
                     INCLUDE_DIRS ${INCLUDE_DIRS}
@@ -332,6 +338,7 @@ idf_component_register(SRCS ${SOURCES}
                         mooncake
                         mooncake_log
                         smooth_ui_toolkit
+                        ${SONG_DETECTOR_REQUIRES}
                     )
 
 target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_23)
