@@ -1044,3 +1044,56 @@ menu "BLE prph Configuration"
             Use this option to enable resolving peer's address.
 
 endmenu
+
+menu "StackChan Song-Reactive Dance"
+
+config STACKCHAN_SONG_DETECTOR
+    bool "Enable song-reactive dance (listen for music and dance)"
+    default n
+    help
+        When enabled, a tiny on-device TFLite-Micro classifier listens to the mic
+        feed and makes StackChan dance (with a happy face and on-screen music notes)
+        whenever it hears music. Detection and dancing run on core 1 at low priority
+        and all scratch is kept in PSRAM, so voice assistant features are unaffected.
+        Adds ~200 KB of flash (linked esp-tflite-micro code + the 26 KB int8 model +
+        feature tables); the optional boot self-test below adds ~100 KB more.
+        See main/stackchan/song/README.md for how it works and how to adapt the
+        model to your own room with the training pipeline.
+
+config STACKCHAN_SONG_MIN_RMS
+    int "Music energy gate (raw int16 RMS)"
+    depends on STACKCHAN_SONG_DETECTOR
+    default 800
+    help
+        A 1-second window only counts toward a dance trigger if its raw audio level
+        (RMS of the int16 mic samples) is at least this value AND the model scores it
+        as music. This gate stops a quiet room's amplified mic noise from being
+        mistaken for music. The right value depends on your mic gain: raise it if the
+        robot dances in a quiet room, lower it if it ignores music playing softly.
+        Typical calibration: silence ~0-60, speech/movement a few hundred, music
+        playing out loud a few thousand.
+
+config STACKCHAN_SONG_SELFTEST
+    bool "Dev: run the feature/model boot self-test"
+    depends on STACKCHAN_SONG_DETECTOR
+    default n
+    help
+        When enabled, Start() runs RunSelfTest(), which re-extracts features for a few
+        embedded input windows and checks them bit-for-bit against expected int8 maps
+        (and checks the music window classifies as music), guaranteeing the on-device
+        feature extractor matches the PC training pipeline. The embedded test vectors
+        cost ~100 KB of flash, so this is off by default and intended for anyone who
+        modifies the feature extractor or the model.
+
+config STACKCHAN_SONG_RECORD
+    bool "Dev: stream mic features over serial for training-data capture"
+    depends on STACKCHAN_SONG_DETECTOR
+    default n
+    help
+        Development aid for adapting the model to your own room. When enabled, the
+        detector prints each 1-second window's int8 feature map over serial as a
+        "SFEAT <csv>" line. Capture a few minutes of music and of a quiet room with
+        tools/song-detector-training/device_capture/rec_capture.py, then fine-tune
+        with finetune_dev.py. Leave this off for normal use (it floods the console).
+
+endmenu

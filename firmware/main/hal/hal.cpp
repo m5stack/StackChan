@@ -7,6 +7,7 @@
 #include <memory>
 #include <mooncake_log.h>
 #include <nvs_flash.h>
+#include <stackchan/song/song_detector.h>
 
 static std::unique_ptr<Hal> _hal_instance;
 static const std::string_view _tag = "HAL";
@@ -40,6 +41,9 @@ void Hal::init()
     imu_init();
     servo_init();
     lvgl_init();
+
+    // Start the song-reactive dance detector (no-op unless enabled in Kconfig).
+    song::Start();
 }
 
 /* -------------------------------------------------------------------------- */
@@ -158,6 +162,15 @@ static void _stackchan_update_task(void* param)
         }
 
         GetStackChan().update();
+
+        // Pause the heavy detector while a conversation is active so it never contends
+        // with the audio pipeline (CPU / PSRAM), then launch a music-triggered dance only
+        // while idle. Holds the LVGL lock; no-op unless the detector is enabled in Kconfig.
+        bool song_idle = hal_bridge::is_xiaozhi_idle();
+        song::SetActive(song_idle);
+        if (song_idle) {
+            song::PollDanceTrigger();
+        }
 
         if (!hal_bridge::is_xiaozhi_ready()) {
             continue;

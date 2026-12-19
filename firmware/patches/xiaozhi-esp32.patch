@@ -1,5 +1,5 @@
 diff --git a/main/application.cc b/main/application.cc
-index 31de205..cec5df8 100644
+index 31de2051..cec5df82 100644
 --- a/main/application.cc
 +++ b/main/application.cc
 @@ -1,4 +1,5 @@
@@ -163,7 +163,7 @@ index 31de205..cec5df8 100644
      aborted_ = true;
      if (protocol_) {
 diff --git a/main/application.h b/main/application.h
-index f2b9a00..68f01d1 100644
+index f2b9a002..68f01d13 100644
 --- a/main/application.h
 +++ b/main/application.h
 @@ -180,7 +180,6 @@ private:
@@ -175,7 +175,7 @@ index f2b9a00..68f01d1 100644
      ListeningMode GetDefaultListeningMode() const;
      
 diff --git a/main/audio/audio_service.cc b/main/audio/audio_service.cc
-index 7f7582b..b3dabb2 100644
+index 7f7582b5..7fa0a1a0 100644
 --- a/main/audio/audio_service.cc
 +++ b/main/audio/audio_service.cc
 @@ -1,5 +1,8 @@
@@ -187,7 +187,16 @@ index 7f7582b..b3dabb2 100644
  #include <cstring>
  
  #define RATE_CVT_CFG(_src_rate, _dest_rate, _channel)                                        \
-@@ -161,13 +164,22 @@ void AudioService::Start() {
+@@ -23,6 +26,8 @@
+ #include "engines/lite_audio_engine.h"
+ #endif
+ 
++#include "stackchan/song/song_detector.h"  // on-device music detector mic tap
++
+ #define TAG "AudioService"
+ 
+ AudioService::AudioService() { event_group_ = xEventGroupCreate(); }
+@@ -161,13 +166,22 @@ void AudioService::Start() {
  #endif
  
      /* Start the opus codec task */
@@ -212,7 +221,7 @@ index 7f7582b..b3dabb2 100644
  }
  
  void AudioService::Stop() {
-@@ -181,6 +193,11 @@ void AudioService::Stop() {
+@@ -181,6 +195,11 @@ void AudioService::Stop() {
          std::lock_guard<std::mutex> lock(audio_queue_mutex_);
          ++playback_generation_;
          audio_encode_queue_.clear();
@@ -224,7 +233,18 @@ index 7f7582b..b3dabb2 100644
          audio_decode_queue_.clear();
          audio_playback_queue_.clear();
          audio_testing_queue_.clear();
-@@ -324,8 +341,16 @@ void AudioService::AudioInputTask() {
+@@ -311,6 +330,10 @@ void AudioService::AudioInputTask() {
+             int samples = 160;  // 10ms
+             std::vector<int16_t> data;
+             if (ReadAudioData(data, 16000, samples)) {
++                // Tap mic PCM for the on-device music detector (cheap, non-blocking). The
++                // codec may return interleaved mic + AEC reference (input_channels()==2);
++                // Feed keeps channel 0 so the detector always sees 16 kHz mono.
++                song::Feed(data.data(), data.size(), codec_->input_channels());
+                 audio_engine_->Feed(std::move(data));
+                 continue;
+             }
+@@ -324,8 +347,16 @@ void AudioService::AudioInputTask() {
  }
  
  void AudioService::AudioOutputTask() {
@@ -241,7 +261,7 @@ index 7f7582b..b3dabb2 100644
          audio_queue_cv_.wait(
              lock, [this]() { return !audio_playback_queue_.empty() || service_stopped_.load(); });
          if (service_stopped_.load()) {
-@@ -334,6 +359,16 @@ void AudioService::AudioOutputTask() {
+@@ -334,6 +365,16 @@ void AudioService::AudioOutputTask() {
  
          auto task = std::move(audio_playback_queue_.front());
          audio_playback_queue_.pop_front();
@@ -258,7 +278,7 @@ index 7f7582b..b3dabb2 100644
          output_in_flight_ = true;
          audio_queue_cv_.notify_all();
          lock.unlock();
-@@ -366,6 +401,11 @@ void AudioService::AudioOutputTask() {
+@@ -366,6 +407,11 @@ void AudioService::AudioOutputTask() {
          }
  #endif
          output_in_flight_ = false;
@@ -270,7 +290,7 @@ index 7f7582b..b3dabb2 100644
          notify_drained = MarkPlaybackDrainedLocked();
          audio_queue_cv_.notify_all();
          lock.unlock();
-@@ -405,6 +445,9 @@ void AudioService::OpusCodecTask() {
+@@ -405,6 +451,9 @@ void AudioService::OpusCodecTask() {
              task.timestamp = packet->timestamp;
              task.playback_id = packet->playback_id;
              task.media_position_ms = packet->media_position_ms;
@@ -280,7 +300,7 @@ index 7f7582b..b3dabb2 100644
  
              SetDecodeSampleRate(packet->sample_rate, packet->frame_duration);
              bool decoded = false;
-@@ -610,6 +653,15 @@ bool AudioService::PushPacketToDecodeQueue(std::unique_ptr<AudioStreamPacket> pa
+@@ -610,6 +659,15 @@ bool AudioService::PushPacketToDecodeQueue(std::unique_ptr<AudioStreamPacket> pa
      std::unique_lock<std::mutex> lock(audio_queue_mutex_);
      const uint32_t generation = playback_generation_;
      if (audio_decode_queue_.size() >= MAX_DECODE_PACKETS_IN_QUEUE) {
@@ -296,7 +316,7 @@ index 7f7582b..b3dabb2 100644
          if (wait) {
              audio_queue_cv_.wait(lock, [this, generation]() {
                  return service_stopped_.load() || generation != playback_generation_ ||
-@@ -817,12 +869,70 @@ void AudioService::ResetDecoder() {
+@@ -817,12 +875,70 @@ void AudioService::ResetDecoder() {
      }
  }
  
@@ -367,37 +387,8 @@ index 7f7582b..b3dabb2 100644
      if (!IsPlaybackDrainedLocked() || playback_drained_notified_) {
          return false;
      }
-diff --git a/main/audio/engines/afe_audio_engine.cc b/main/audio/engines/afe_audio_engine.cc
-index 3823d10..ffe1657 100644
---- a/main/audio/engines/afe_audio_engine.cc
-+++ b/main/audio/engines/afe_audio_engine.cc
-@@ -219,14 +219,22 @@ bool AfeAudioEngine::Initialize(AudioCodec* codec, int frame_duration_ms,
-         return false;
-     }
- 
--    processing_task_ = xTaskCreateStatic(
-+    // Like the Opus task, this task uses the FPU and would otherwise be pinned to
-+    // whichever core it first runs on. Core 0 is already loaded by audio_input,
-+    // so keep the fetch side (VAD and WakeNet) on core 1.
-+#if CONFIG_FREERTOS_UNICORE
-+    const BaseType_t processing_task_core = tskNO_AFFINITY;
-+#else
-+    const BaseType_t processing_task_core = 1;
-+#endif
-+    processing_task_ = xTaskCreateStaticPinnedToCore(
-         [](void* arg) {
-             auto* engine = static_cast<AfeAudioEngine*>(arg);
-             engine->ProcessingTask();
-             vTaskDelete(nullptr);
-         },
-         "audio_afe", kProcessingTaskStackSize, this, 3, processing_task_stack_,
--        processing_task_buffer_);
-+        processing_task_buffer_, processing_task_core);
-     if (processing_task_ == nullptr) {
-         ESP_LOGE(TAG, "Failed to create AFE processing task, internal free=%u largest=%u",
-                  heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
 diff --git a/main/audio/audio_service.h b/main/audio/audio_service.h
-index f8b510f..65aa31d 100644
+index f8b510f6..65aa31d8 100644
 --- a/main/audio/audio_service.h
 +++ b/main/audio/audio_service.h
 @@ -24,6 +24,9 @@
@@ -445,8 +436,37 @@ index f8b510f..65aa31d 100644
  };
  
  #endif
+diff --git a/main/audio/engines/afe_audio_engine.cc b/main/audio/engines/afe_audio_engine.cc
+index 3823d102..ffe16570 100644
+--- a/main/audio/engines/afe_audio_engine.cc
++++ b/main/audio/engines/afe_audio_engine.cc
+@@ -219,14 +219,22 @@ bool AfeAudioEngine::Initialize(AudioCodec* codec, int frame_duration_ms,
+         return false;
+     }
+ 
+-    processing_task_ = xTaskCreateStatic(
++    // Like the Opus task, this task uses the FPU and would otherwise be pinned to
++    // whichever core it first runs on. Core 0 is already loaded by audio_input,
++    // so keep the fetch side (VAD and WakeNet) on core 1.
++#if CONFIG_FREERTOS_UNICORE
++    const BaseType_t processing_task_core = tskNO_AFFINITY;
++#else
++    const BaseType_t processing_task_core = 1;
++#endif
++    processing_task_ = xTaskCreateStaticPinnedToCore(
+         [](void* arg) {
+             auto* engine = static_cast<AfeAudioEngine*>(arg);
+             engine->ProcessingTask();
+             vTaskDelete(nullptr);
+         },
+         "audio_afe", kProcessingTaskStackSize, this, 3, processing_task_stack_,
+-        processing_task_buffer_);
++        processing_task_buffer_, processing_task_core);
+     if (processing_task_ == nullptr) {
+         ESP_LOGE(TAG, "Failed to create AFE processing task, internal free=%u largest=%u",
+                  heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
 diff --git a/main/boards/common/esp_video.cc b/main/boards/common/esp_video.cc
-index 2f31a49..4cf6f63 100644
+index 2f31a49a..4cf6f636 100644
 --- a/main/boards/common/esp_video.cc
 +++ b/main/boards/common/esp_video.cc
 @@ -1,6 +1,7 @@
@@ -718,7 +738,7 @@ index 2f31a49..4cf6f63 100644
 +    return std::unexpected("Image service response timed out");
  }
 diff --git a/main/boards/common/esp_video.h b/main/boards/common/esp_video.h
-index f36d26a..0f3f383 100644
+index f36d26a8..0f3f3838 100644
 --- a/main/boards/common/esp_video.h
 +++ b/main/boards/common/esp_video.h
 @@ -3,6 +3,7 @@
@@ -750,7 +770,7 @@ index f36d26a..0f3f383 100644
  #ifdef CONFIG_XIAOZHI_ENABLE_ROTATE_CAMERA_IMAGE
      uint16_t sensor_width_ = 0;
 diff --git a/main/boards/common/i2c_device.cc b/main/boards/common/i2c_device.cc
-index 9d1ff25..a94807f 100644
+index 9d1ff257..a94807fe 100644
 --- a/main/boards/common/i2c_device.cc
 +++ b/main/boards/common/i2c_device.cc
 @@ -52,3 +52,7 @@ esp_err_t I2cDevice::ResetBus(const char* reason) {
@@ -762,7 +782,7 @@ index 9d1ff25..a94807f 100644
 +    return i2c_master_transmit_receive(i2c_device_, &reg, 1, buffer, length, 100);
 +}
 diff --git a/main/boards/common/i2c_device.h b/main/boards/common/i2c_device.h
-index f20185a..2c339f8 100644
+index f20185ae..2c339f85 100644
 --- a/main/boards/common/i2c_device.h
 +++ b/main/boards/common/i2c_device.h
 @@ -15,6 +15,7 @@ protected:
@@ -774,7 +794,7 @@ index f20185a..2c339f8 100644
      esp_err_t ResetBus(const char* reason);
  };
 diff --git a/main/boards/common/wifi_board.h b/main/boards/common/wifi_board.h
-index 7ee973c..8de99db 100644
+index 7ee973c4..8de99dbe 100644
 --- a/main/boards/common/wifi_board.h
 +++ b/main/boards/common/wifi_board.h
 @@ -29,7 +29,7 @@ protected:
@@ -787,7 +807,7 @@ index 7ee973c..8de99db 100644
      /**
       * WiFi connection timeout callback
 diff --git a/main/boards/m5stack/core-s3/cores3_audio_codec.cc b/main/boards/m5stack/core-s3/cores3_audio_codec.cc
-index 84c4af6..859b804 100644
+index 84c4af61..859b8046 100644
 --- a/main/boards/m5stack/core-s3/cores3_audio_codec.cc
 +++ b/main/boards/m5stack/core-s3/cores3_audio_codec.cc
 @@ -1,20 +1,24 @@
@@ -896,7 +916,7 @@ index 84c4af6..859b804 100644
 +    return written;
  }
 diff --git a/main/boards/m5stack/core-s3/cores3_audio_codec.h b/main/boards/m5stack/core-s3/cores3_audio_codec.h
-index 4b034b4..1028e73 100644
+index 4b034b48..1028e73e 100644
 --- a/main/boards/m5stack/core-s3/cores3_audio_codec.h
 +++ b/main/boards/m5stack/core-s3/cores3_audio_codec.h
 @@ -25,8 +25,9 @@ private:
@@ -911,48 +931,8 @@ index 4b034b4..1028e73 100644
      virtual ~CoreS3AudioCodec();
  
      virtual void SetOutputVolume(int volume) override;
-diff --git a/main/protocols/mqtt_protocol.cc b/main/protocols/mqtt_protocol.cc
-index 75c4209..65d8caf 100644
---- a/main/protocols/mqtt_protocol.cc
-+++ b/main/protocols/mqtt_protocol.cc
-@@ -360,6 +360,9 @@ bool MqttProtocol::OpenAudioChannel() {
-             if (sequence <= remote_sequence_) {
-                 return;
-             }
-+#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
-+            packet->missing_before = sequence - remote_sequence_ - 1;
-+#endif
-             remote_sequence_ = sequence;
-         }
-         last_incoming_time_ = std::chrono::steady_clock::now();
-diff --git a/main/protocols/protocol.h b/main/protocols/protocol.h
-index cfa0dd2..c0f4455 100644
---- a/main/protocols/protocol.h
-+++ b/main/protocols/protocol.h
-@@ -1,6 +1,10 @@
- #ifndef PROTOCOL_H
- #define PROTOCOL_H
- 
-+#ifdef ESP_PLATFORM
-+#include "sdkconfig.h"
-+#endif
-+
- #include <cJSON.h>
- #include <chrono>
- #include <functional>
-@@ -13,6 +17,10 @@ struct AudioStreamPacket {
-     uint32_t timestamp = 0;
-     uint32_t playback_id = 0;
-     uint32_t media_position_ms = 0;
-+#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
-+    uint32_t missing_before = UINT32_MAX;  // WebSocket has no sequence field.
-+    uint32_t reply_id = 0;                 // Assigned only to incoming TTS audio.
-+#endif
-     std::vector<uint8_t> payload;
- };
- 
 diff --git a/main/ota.cc b/main/ota.cc
-index 124d333..5d0c002 100644
+index 124d3337..5d0c002f 100644
 --- a/main/ota.cc
 +++ b/main/ota.cc
 @@ -132,19 +132,12 @@ NetworkResult<> Ota::CheckVersion() {
@@ -979,7 +959,7 @@ index 124d333..5d0c002 100644
          if (cJSON_IsString(challenge)) {
              activation_challenge_ = challenge->valuestring;
 diff --git a/main/ota.h b/main/ota.h
-index eda3fd7..ce17ee5 100644
+index eda3fd79..ce17ee5b 100644
 --- a/main/ota.h
 +++ b/main/ota.h
 @@ -21,7 +21,7 @@ public:
@@ -1011,3 +991,43 @@ index eda3fd7..ce17ee5 100644
      bool has_serial_number_ = false;
      bool has_activation_challenge_ = false;
      std::string current_version_;
+diff --git a/main/protocols/mqtt_protocol.cc b/main/protocols/mqtt_protocol.cc
+index 75c4209e..65d8cafc 100644
+--- a/main/protocols/mqtt_protocol.cc
++++ b/main/protocols/mqtt_protocol.cc
+@@ -360,6 +360,9 @@ bool MqttProtocol::OpenAudioChannel() {
+             if (sequence <= remote_sequence_) {
+                 return;
+             }
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++            packet->missing_before = sequence - remote_sequence_ - 1;
++#endif
+             remote_sequence_ = sequence;
+         }
+         last_incoming_time_ = std::chrono::steady_clock::now();
+diff --git a/main/protocols/protocol.h b/main/protocols/protocol.h
+index cfa0dd2f..c0f44559 100644
+--- a/main/protocols/protocol.h
++++ b/main/protocols/protocol.h
+@@ -1,6 +1,10 @@
+ #ifndef PROTOCOL_H
+ #define PROTOCOL_H
+ 
++#ifdef ESP_PLATFORM
++#include "sdkconfig.h"
++#endif
++
+ #include <cJSON.h>
+ #include <chrono>
+ #include <functional>
+@@ -13,6 +17,10 @@ struct AudioStreamPacket {
+     uint32_t timestamp = 0;
+     uint32_t playback_id = 0;
+     uint32_t media_position_ms = 0;
++#ifdef CONFIG_STACKCHAN_AI_AUDIO_METRICS
++    uint32_t missing_before = UINT32_MAX;  // WebSocket has no sequence field.
++    uint32_t reply_id = 0;                 // Assigned only to incoming TTS audio.
++#endif
+     std::vector<uint8_t> payload;
+ };
+ 
