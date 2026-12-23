@@ -193,6 +193,16 @@ dependencies:
       registry_url: https://components.espressif.com
       type: service
     version: 1.8.0
+  espressif/esp-nn:
+    component_hash: 8fbf80c68542745b9fe5b83f50f10c724b319fbb1e06becb78be7810ef54952a
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=5.1'
+    source:
+      registry_url: https://components.espressif.com
+      type: service
+    version: 1.6.0
   espressif/esp-sr:
     component_hash: 809d0041cdddd98a278f0d5afef7bb60a451290577b98cf718dfffc91bdcbd9b
     dependencies:
@@ -215,6 +225,20 @@ dependencies:
       registry_url: https://components.espressif.com/
       type: service
     version: 2.4.7
+  espressif/esp-tflite-micro:
+    component_hash: 32d270adbc2b824c37c913e0ffc08f2ff965871cd403ab2be001e809e2069f41
+    dependencies:
+    - name: espressif/esp-nn
+      registry_url: https://components.espressif.com
+      require: private
+      version: ^1.5.0
+    - name: idf
+      require: private
+      version: '>=5.1'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.4.4
   espressif/esp32-camera:
     component_hash: d1770097ec47996a9aba49b8d99672863c9855ea2d47e91fe31e11e58e8c7813
     dependencies:
@@ -950,6 +974,7 @@ direct_dependencies:
 - espressif/cjson
 - espressif/cmake_utilities
 - espressif/esp-sr
+- espressif/esp-tflite-micro
 - espressif/esp32-camera
 - espressif/esp_audio_codec
 - espressif/esp_audio_effects
@@ -987,6 +1012,6 @@ direct_dependencies:
 - waveshare/esp_lcd_sh8601
 - waveshare/esp_lcd_touch_cst9217
 - wvirgil123/sscma_client
-manifest_hash: dd78432e7c37103b22012677f813255683b0683303578ff74f378159bd7aaace
+manifest_hash: 0d823b4a4b7eed5dc5bcd7e2e6a579defe0a698bdb658a556f7890a0a6586eab
 target: esp32s3
 version: 3.0.0
