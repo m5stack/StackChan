@@ -153,7 +153,10 @@ void AppPomodoro::onOpen()
     _have_imu      = false;
     _have_trace    = false;
     _have_presence = false;
-    _accept_input  = true;
+    // A shake or tap during the last close must not reach this session.
+    _reset_requested.store(false);
+    _toggle_requested.store(false);
+    _accept_input.store(true);
 
     LvglLockGuard lock;
 
@@ -215,7 +218,7 @@ void AppPomodoro::onClose()
 {
     mclog::tagInfo(getAppInfo().name, "on close");
 
-    _accept_input  = false;
+    _accept_input.store(false);
     _have_presence = false;
     if (_imu_slot != 0) {
         GetHAL().onImuMotionEvent.disconnect(_imu_slot);

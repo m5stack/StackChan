@@ -49,7 +49,7 @@ private:
     stackchan::pomodoro::PomodoroGestureRecognizer _gesture;
     Presence _presence;
     bool _have_presence = false;
-    bool _accept_input  = false;
+    std::atomic<bool> _accept_input{false};
     uint32_t _last_imu_ms = 0;
     bool _have_imu        = false;
     bool _have_trace      = false;
