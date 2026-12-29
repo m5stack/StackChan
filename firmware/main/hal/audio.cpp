@@ -196,8 +196,8 @@ void Hal::clearupMicTest()
         return;
     }
 
-    // A chime closes the speaker itself when it finishes.
-    if (audio_codec->output_enabled() && _speaker_owner.load() != SpeakerOwner::Chime) {
+    // Only inspect the codec's output state while the mic test owns the speaker.
+    if (_speaker_owner.load() == SpeakerOwner::MicTest && audio_codec->output_enabled()) {
         audio_codec->EnableOutput(false);
     }
 
