@@ -149,6 +149,7 @@ void AppPomodoro::onOpen()
 
     const uint32_t now = GetHAL().millis();
     const PomodoroSnapshot snap = _session.tick(now);
+    play_phase_chime(snap);
     _gesture.reset();
     _have_imu      = false;
     _have_trace    = false;
