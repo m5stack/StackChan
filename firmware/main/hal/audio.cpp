@@ -6,7 +6,10 @@
 #include "hal.h"
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <esp_heap_caps.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <mooncake_log.h>
 #include <memory>
 #include <vector>
@@ -28,6 +31,30 @@ struct MicTestFrame {
     int16_t mic;
     int16_t reference;
 };
+
+// One owner at a time, so nobody closes the speaker under another user.
+enum class SpeakerOwner { None, Chime, MicTest };
+std::atomic<SpeakerOwner> _speaker_owner{SpeakerOwner::None};
+
+bool _claim_speaker(SpeakerOwner owner)
+{
+    auto none = SpeakerOwner::None;
+    return _speaker_owner.compare_exchange_strong(none, owner);
+}
+
+void _pcm_task(void* arg)
+{
+    std::unique_ptr<std::vector<int16_t>> samples(static_cast<std::vector<int16_t>*>(arg));
+    auto audio_codec = Board::GetInstance().GetAudioCodec();
+    // Start() loads the saved speaker volume. The AI agent's audio service calls it too.
+    audio_codec->Start();
+    audio_codec->EnableOutput(true);
+    audio_codec->OutputData(*samples);
+    audio_codec->EnableOutput(false);
+    samples.reset();
+    _speaker_owner.store(SpeakerOwner::None);
+    vTaskDelete(NULL);
+}
 
 }  // namespace
 
@@ -55,6 +82,11 @@ std::string Hal::startMicTest(std::function<void(MicTestStatus)> onStatusUpdate)
         clearupMicTest();
         onStatusUpdate(MicTestStatus::Failed);
         return "failed to allocate mic test buffer";
+    }
+
+    // A chime is at most a few seconds long. Let it finish instead of cutting it off.
+    while (!_claim_speaker(SpeakerOwner::MicTest)) {
+        vTaskDelay(pdMS_TO_TICKS(20));
     }
 
     audio_codec->EnableInput(true);
@@ -164,11 +196,45 @@ void Hal::clearupMicTest()
         return;
     }
 
-    if (audio_codec->output_enabled()) {
+    // A chime closes the speaker itself when it finishes.
+    if (audio_codec->output_enabled() && _speaker_owner.load() != SpeakerOwner::Chime) {
         audio_codec->EnableOutput(false);
     }
 
     if (audio_codec->input_enabled()) {
         audio_codec->EnableInput(false);
+    }
+
+    auto mic_test = SpeakerOwner::MicTest;
+    _speaker_owner.compare_exchange_strong(mic_test, SpeakerOwner::None);
+}
+
+int Hal::getSpeakerSampleRate()
+{
+    auto audio_codec = Board::GetInstance().GetAudioCodec();
+    return audio_codec ? audio_codec->output_sample_rate() : 0;
+}
+
+void Hal::playPcm(std::vector<int16_t> samples)
+{
+    auto audio_codec = Board::GetInstance().GetAudioCodec();
+    if (!audio_codec || samples.empty()) {
+        return;
+    }
+    if (!_claim_speaker(SpeakerOwner::Chime)) {
+        mclog::tagInfo(_tag, "speaker busy, pcm dropped");
+        return;
+    }
+    // Output is already on while the AI agent's audio service owns the speaker.
+    if (audio_codec->output_enabled()) {
+        _speaker_owner.store(SpeakerOwner::None);
+        mclog::tagInfo(_tag, "speaker busy, pcm dropped");
+        return;
+    }
+    auto* job = new std::vector<int16_t>(std::move(samples));
+    if (xTaskCreate(_pcm_task, "pcm", 6144, job, 2, NULL) != pdPASS) {
+        mclog::tagError(_tag, "failed to start pcm task");
+        delete job;
+        _speaker_owner.store(SpeakerOwner::None);
     }
 }
