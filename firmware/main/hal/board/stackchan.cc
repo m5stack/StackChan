@@ -15,6 +15,7 @@
 #include <esp_lcd_panel_io.h>
 #include <esp_lcd_panel_ops.h>
 #include <esp_lcd_ili9341.h>
+#include <esp_rom_sys.h>
 #include <esp_timer.h>
 #include <algorithm>
 #include <mutex>
@@ -217,16 +218,23 @@ private:
 
 class Aw9523 : public I2cDevice {
 public:
-    // Exanpd IO Init
-    Aw9523(i2c_master_bus_handle_t i2c_bus, uint8_t addr) : I2cDevice(i2c_bus, addr)
+    Aw9523(i2c_master_bus_handle_t i2c_bus, uint8_t addr, bool on_battery) : I2cDevice(i2c_bus, addr)
     {
+        // An ESP reset can leave the expander powered. Never pulse a running boost rail.
+        uint8_t p1           = 0;
+        const bool precharge = on_battery && TryReadRegs(kOutputP1, &p1, 1) == ESP_OK && !(p1 & kBoostEn);
+
         WriteReg(0x02, 0b00000111);  // P0
-        WriteReg(0x03, 0b10001111);  // P1
+        WriteReg(kOutputP1, precharge ? kBoostOff : kBoostOn);
         WriteReg(0x04, 0b00011000);  // CONFIG_P0
         WriteReg(0x05, 0b00001100);  // CONFIG_P1
         WriteReg(0x11, 0b00010000);  // GCR P0 port is Push-Pull mode.
         WriteReg(0x12, 0b11111111);  // LEDMODE_P0
         WriteReg(0x13, 0b11111111);  // LEDMODE_P1
+
+        if (precharge) {
+            PrechargeBoost();
+        }
     }
 
     void ResetAw88298()
@@ -245,6 +253,35 @@ public:
         vTaskDelay(pdMS_TO_TICKS(20));
         WriteReg(0x03, 0b10000011);
         vTaskDelay(pdMS_TO_TICKS(10));
+    }
+
+private:
+    static constexpr uint8_t kOutputP1 = 0x03;
+    static constexpr uint8_t kBoostEn  = 1U << 7;
+    static constexpr uint8_t kBoostOff = 0b00001111;
+    static constexpr uint8_t kBoostOn  = kBoostOff | kBoostEn;
+
+    void PrechargeBoost()
+    {
+        // Let the battery recover between pulses as the 5 V rail charges.
+        // Timing from https://zenn.dev/maruhana/articles/stackchan-battery-boot-debug
+        static constexpr uint16_t kOffUs[] = {30000, 25000, 20000, 16000, 13000, 10000, 8000, 6000, 5000, 4000,
+                                              3000,  2500,  2000,  1500,  1200,  1000,  800,  600,  400,  300};
+
+        auto try_write = [this](uint8_t value) {
+            const uint8_t data[] = {kOutputP1, value};
+            return i2c_master_transmit(i2c_device_, data, sizeof(data), 100) == ESP_OK;
+        };
+
+        // I2C transfer time adds to the high interval. Stop pulsing on a bus error
+        // and always finish with the normal checked enable write.
+        for (uint16_t off_us : kOffUs) {
+            if (!try_write(kBoostOn)) break;
+            esp_rom_delay_us(150);
+            if (!try_write(kBoostOff)) break;
+            esp_rom_delay_us(off_us);
+        }
+        WriteReg(kOutputP1, kBoostOn);
     }
 };
 
@@ -521,7 +558,8 @@ private:
     void InitializeAw9523()
     {
         ESP_LOGI(TAG, "Init AW9523");
-        aw9523_ = new Aw9523(i2c_bus_, 0x58);
+        const bool on_battery = power_state_.status_valid && !power_state_.has_external_power;
+        aw9523_               = new Aw9523(i2c_bus_, 0x58, on_battery);
         vTaskDelay(pdMS_TO_TICKS(50));
     }
 
