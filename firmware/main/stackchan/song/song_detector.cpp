@@ -219,21 +219,31 @@ void Feed(const int16_t* samples, size_t count, int channels) {
     xSemaphoreGive(s_ring_mux);
 }
 
-// Running count of samples ever Fed. Lets the detector reset its fresh-audio mark while
-// paused without copying a window.
-static uint32_t RingTotal() {
+// Capture the actual resume boundary under the same lock as Feed(). A pause and
+// resume can both occur between two detector polls.
+static uint32_t s_session = 0;
+static uint32_t s_resume_total = 0;
+
+void SetActive(bool active) {
+    if (active == s_active.load()) return;
+    if (!s_ring_mux) { s_active.store(active); return; }
     xSemaphoreTake(s_ring_mux, portMAX_DELAY);
-    uint32_t t = s_ring_total;
+    if (active) {
+        ++s_session;
+        s_resume_total = s_ring_total;
+    } else {
+        s_want_dance.store(false);
+    }
+    s_active.store(active);
     xSemaphoreGive(s_ring_mux);
-    return t;
 }
 
 // Copy the latest 1 s of audio (oldest..newest) into s_window. Returns false if <1s buffered.
 // Also reports the running total of samples ever Fed, so the caller can require fresh audio.
-static bool SnapshotWindow(uint32_t* total_out) {
+static bool SnapshotWindow(uint32_t* total_out, uint32_t* session = nullptr, uint32_t* resume = nullptr) {
     bool ok = false;
     xSemaphoreTake(s_ring_mux, portMAX_DELAY);
-    if (s_ring_count >= kRingCap) {
+    if (s_active.load() && s_ring_count >= kRingCap) {
         int start = s_ring_wpos;  // oldest sample
         int first = kRingCap - start;
         memcpy(s_window, &s_ring[start], first * sizeof(int16_t));
@@ -241,30 +251,33 @@ static bool SnapshotWindow(uint32_t* total_out) {
         ok = true;
     }
     if (total_out) *total_out = s_ring_total;
+    if (session) *session = s_session;
+    if (resume) *resume = s_resume_total;
     xSemaphoreGive(s_ring_mux);
     return ok;
 }
-
-void SetActive(bool active) { s_active.store(active); }
 
 static void DetectorTask(void*) {
     int votes_ring[kVoteWin] = {0};
     int vi = 0;
     int64_t last_dance_ms = -kCooldownMs;
-    // s_ring_total as of the last window we let vote (or the last pause). A window votes only
+    // s_ring_total as of the last window we let vote (or the last resume). A window votes only
     // once at least kMinFreshSamples of new audio have arrived past this mark, so a stalled
     // feed and the first poll after a resume can't vote on buffered or replayed samples.
     uint32_t last_total = 0;
+    uint32_t last_session = 0;
     auto clear_votes = [&]() { for (int i = 0; i < kVoteWin; ++i) votes_ring[i] = 0; vi = 0; };
     ESP_LOGI(TAG, "detector task running on core %d", xPortGetCoreID());
     while (true) {
         vTaskDelay(pdMS_TO_TICKS(kPeriodMs));
-        // While a voice conversation is active, skip the heavy FFT + inference so we never
-        // contend with the audio pipeline, drop the vote history, and advance the fresh-audio
-        // mark so the first poll after resume still needs new samples before it can vote.
-        if (!s_active.load()) { clear_votes(); last_total = RingTotal(); continue; }
-        uint32_t total = 0;
-        if (!SnapshotWindow(&total)) continue;
+        if (!s_active.load()) continue;
+        uint32_t total, session, resume;
+        if (!SnapshotWindow(&total, &session, &resume)) continue;
+        if (session != last_session) {
+            clear_votes();
+            last_total = resume;
+            last_session = session;
+        }
         // A vote must be backed by genuinely new audio. If fewer than kMinFreshSamples arrived
         // since the last counted window, the ring is just replaying buffered samples (stalled
         // feed, or the first poll after a resume), so skip the window and clear the history.
@@ -312,8 +325,13 @@ static void DetectorTask(void*) {
 
         int64_t now = esp_timer_get_time() / 1000;
         if (votes >= kVotesToFire && (now - last_dance_ms) >= kCooldownMs) {
+            // An inference may have crossed a pause. Publish only for the same session.
+            xSemaphoreTake(s_ring_mux, portMAX_DELAY);
+            const bool valid = s_active.load() && session == s_session;
+            if (valid) s_want_dance.store(true);
+            xSemaphoreGive(s_ring_mux);
+            if (!valid) continue;
             ESP_LOGI(TAG, "music detected (%d/%d windows) -> dance", votes, kVoteWin);
-            s_want_dance.store(true);
             last_dance_ms = now;
             for (int i = 0; i < kVoteWin; ++i) votes_ring[i] = 0;  // reset after firing
         }
