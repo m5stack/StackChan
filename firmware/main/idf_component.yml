@@ -120,10 +120,15 @@ dependencies:
     - if: target in [esp32s3, esp32c5]
 
   espressif/esp_lcd_touch_st7123: ^1.0.0
-  espressif/iot_usbh_rndis: 
+  espressif/iot_usbh_rndis:
     version: ^0.3.1
     rules:
     - if: target in [esp32s3, esp32p4]
+
+  # Song-reactive dance: tiny on-device music classifier (opt-in, see Kconfig).
+  # Declared unconditionally (a small download) but only pulled into the build when
+  # CONFIG_STACKCHAN_SONG_DETECTOR is on, via a conditional PRIV_REQUIRES in CMakeLists.txt.
+  espressif/esp-tflite-micro: "^1.4.0"
 
   ## Required IDF version
   idf:
