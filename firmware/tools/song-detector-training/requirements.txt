@@ -1,0 +1,7 @@
+# Song-detector training pipeline (Python 3.11)
+tensorflow>=2.14,<2.16
+numpy>=1.24,<2.0
+librosa>=0.10
+soundfile>=0.12
+# Optional: only needed for the device-capture / room-adaptation workflow
+pyserial>=3.5
